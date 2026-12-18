@@ -91,6 +91,22 @@ protocol_order = []      # 可选探测偏好顺序
 enabled = true
 ```
 
+## 已验证矩阵（真实上游 + 模拟上游）
+
+| 入站 → 出站 | 实测对象 | 结果 |
+|---|---|---|
+| Anthropic → Anthropic（透传） | 190 / deepseek-v4.1-flash-1214 | ✅ 流式 + thinking + usage |
+| Anthropic → OpenAI Chat（转换） | commandcode / deepseek-v4.1-flash-fast | ✅ 流式 + effort 自动注入 |
+| Anthropic → OpenAI Responses（转换） | 190 / glm-5.3 | ✅ 流式 + effort 自动注入 |
+| OpenAI Responses → OpenAI Responses（透传） | 190 / glm-5.3 | ✅ 流式 + usage 捕获 |
+| OpenAI Responses → Anthropic（转换） | 190 / MiniMax-M2.5 | ✅ 流式 + reasoning 事件 |
+| OpenAI Chat → Anthropic（转换） | 190 / deepseek-v4.1-flash-1214 | ✅ 非流式 + usage |
+| OpenAI Chat → OpenAI Responses（转换） | 190 / glm-5.3 | ✅ 流式 + 非流式 + effort 自动注入 |
+| 3×3 全组合 / 工具调用 / 图片 | `tests/mock_upstream.mjs` | ✅ 单测 + 集成手动验证 |
+| 能力规范化 | 单测 | ✅ effort 注入/clamp/剥离、vision 422、json_schema 降级 |
+
+> 说明：Responses 入站 → Chat 出站（转换）目前也在真实上游上验证了（Responses 协议测试时 190 的 Chat 端点不可用）；若后续上游同时支持两种协议，可复用现有 `probe_model_full` 矩阵。
+
 ## 测试
 
 ```bash

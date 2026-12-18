@@ -25,4 +25,4 @@
 
 - 15 个核心单测（跨协议 SSE 往返、规范化、能力 clamp）
 - mock 上游 3×3 协议矩阵、工具调用、流式
-- 真实上游：190 / 77 / commandcode 探测（102 个模型可用）；Anthropic 透传、Anthropic→Chat 转换、Anthropic→Responses 转换、Responses→Anthropic 转换、Responses 透传、Chat→Anthropic 转换
+- 真实上游：190 / 77 / commandcode 探测（102 个模型可用）；Anthropic 透传、Anthropic→Chat 转换、Anthropic→Responses 转换、Responses→Anthropic 转换、Responses 透传、Chat→Anthropic 转换、Chat→Responses 转换（流式 + 非流式）
