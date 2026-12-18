@@ -16,11 +16,7 @@ pub fn claude_settings(app: &AppState, port: u16) -> Result<Value> {
         let profile = app.profile_for(&r.model_id, &r.upstream_model);
         let effort_capable = profile.supports_effort();
         let behaves_as = profile.behaves_as_for(&r.upstream_model);
-        let ctx = profile
-            .context_window
-            .as_ref()
-            .map(|f| f.value)
-            .or(r.ctx);
+        let ctx = profile.context_window.as_ref().map(|f| f.value).or(r.ctx);
         let ctx_label = match ctx {
             Some(c) if c >= 1_000_000 => "1M ctx".to_string(),
             Some(c) => format!("{}k ctx", (c + 500) / 1000),
@@ -35,7 +31,13 @@ pub fn claude_settings(app: &AppState, port: u16) -> Result<Value> {
             .providers
             .iter()
             .find(|p| p.id == r.provider_id)
-            .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
+            .map(|p| {
+                if p.name.is_empty() {
+                    p.id.clone()
+                } else {
+                    p.name.clone()
+                }
+            })
             .unwrap_or_else(|| r.provider_id.clone());
         options.push(json!({
             "model": r.model_id,
@@ -86,7 +88,10 @@ pub fn claude_settings(app: &AppState, port: u16) -> Result<Value> {
 }
 
 fn claude_settings_path() -> PathBuf {
-    dirs::home_dir().unwrap_or_default().join(".claude").join("settings.anymux.json")
+    dirs::home_dir()
+        .unwrap_or_default()
+        .join(".claude")
+        .join("settings.anymux.json")
 }
 
 /// Merge managed keys into ~/.claude/settings.json with a backup, keeping hooks/plugins etc.
@@ -112,9 +117,8 @@ pub fn apply_claude_global(settings: &Value) -> Result<crate::server::ApplyOutco
         .unwrap_or("")
         .to_string();
     // Only touch the global file if it is empty or already points at anymux (or another local gateway).
-    let is_localish = old_base.is_empty()
-        || old_base.contains("127.0.0.1")
-        || old_base.contains("localhost");
+    let is_localish =
+        old_base.is_empty() || old_base.contains("127.0.0.1") || old_base.contains("localhost");
     if !is_localish {
         return Ok(crate::server::ApplyOutcome {
             applied: false,
@@ -133,9 +137,7 @@ pub fn apply_claude_global(settings: &Value) -> Result<crate::server::ApplyOutco
     let obj = current.as_object_mut().unwrap();
     // managed env keys only
     let env_new = settings.get("env").cloned().unwrap_or(json!({}));
-    let env = obj
-        .entry("env")
-        .or_insert_with(|| json!({}));
+    let env = obj.entry("env").or_insert_with(|| json!({}));
     if let (Some(dst), Some(src)) = (env.as_object_mut(), env_new.as_object()) {
         for (k, v) in src {
             dst.insert(k.clone(), v.clone());
@@ -209,18 +211,28 @@ pub fn connect(app: &AppState, tool: &str, port: u16, print: bool) -> Result<Str
             let mut out = format!(
                 "wrote {}\nglobal settings: {}\n  path: {}\n  {}",
                 path.display(),
-                if outcome.applied { "updated" } else { "skipped" },
+                if outcome.applied {
+                    "updated"
+                } else {
+                    "skipped"
+                },
                 outcome.path,
                 outcome.note
             );
             if let Some(b) = outcome.backup {
                 out.push_str(&format!("\n  backup: {b}"));
             }
-            out.push_str(&format!("\n\nLaunch with: claude --settings \"{}\"", path.display()));
+            out.push_str(&format!(
+                "\n\nLaunch with: claude --settings \"{}\"",
+                path.display()
+            ));
             Ok(out)
         }
         "codex" => {
-            let default = routes.first().map(|r| r.model_id.clone()).unwrap_or_default();
+            let default = routes
+                .first()
+                .map(|r| r.model_id.clone())
+                .unwrap_or_default();
             let snippet = format!(
                 r#"# ~/.codex/config.toml (add or replace model_provider="anymux")
 model_provider = "anymux"
@@ -236,7 +248,10 @@ env_key = "ANYMUX_TOKEN"
             Ok(format!("{snippet}\n# set env: ANYMUX_TOKEN={token}\n"))
         }
         "cursor" | "openai" | "generic-openai" => {
-            let default = routes.first().map(|r| r.model_id.clone()).unwrap_or_default();
+            let default = routes
+                .first()
+                .map(|r| r.model_id.clone())
+                .unwrap_or_default();
             Ok(format!(
                 r#"{{
   "name": "anymux",
@@ -254,7 +269,10 @@ env_key = "ANYMUX_TOKEN"
 ANTHROPIC_AUTH_TOKEN={token}
 ANTHROPIC_MODEL={}
 "#,
-            routes.first().map(|r| r.model_id.clone()).unwrap_or_default()
+            routes
+                .first()
+                .map(|r| r.model_id.clone())
+                .unwrap_or_default()
         )),
         other => anyhow::bail!("unknown tool: {other} (use claude | codex | cursor | anthropic)"),
     }
@@ -276,7 +294,9 @@ pub fn apply_tool(app: &AppState, tool: &str, port: u16) -> Result<Value> {
         }
         other => {
             let text = connect(app, other, port, true)?;
-            Ok(json!({"ok": false, "snippet": text, "note": "this tool has no automatic writer; copy the snippet"}))
+            Ok(
+                json!({"ok": false, "snippet": text, "note": "this tool has no automatic writer; copy the snippet"}),
+            )
         }
     }
 }

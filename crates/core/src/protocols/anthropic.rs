@@ -7,7 +7,10 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
     let mut req = Request {
         model: str_field(body, "model"),
         stream: body.get("stream").and_then(Value::as_bool).unwrap_or(false),
-        max_tokens: body.get("max_tokens").and_then(Value::as_u64).map(|v| v as u32),
+        max_tokens: body
+            .get("max_tokens")
+            .and_then(Value::as_u64)
+            .map(|v| v as u32),
         temperature: body.get("temperature").and_then(Value::as_f64),
         top_p: body.get("top_p").and_then(Value::as_f64),
         ..Request::default()
@@ -66,10 +69,7 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_string();
-                            let sig = b
-                                .get("signature")
-                                .and_then(Value::as_str)
-                                .map(String::from);
+                            let sig = b.get("signature").and_then(Value::as_str).map(String::from);
                             content.push(Content::Thinking {
                                 text: t,
                                 signature: sig,
@@ -78,16 +78,18 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
                         "image" => {
                             if let Some(src) = b.get("source") {
                                 match src.get("type").and_then(Value::as_str) {
-                                    Some("base64") => content.push(Content::Image(ImageSource::Base64 {
-                                        media_type: str_field(src, "media_type"),
-                                        data: str_field(src, "data"),
-                                    })),
-                                    Some("url") => content.push(Content::Image(ImageSource::Url(str_field(
-                                        src, "url",
-                                    )))),
-                                    _ => req
-                                        .warnings
-                                        .push("dropped unsupported image source".into()),
+                                    Some("base64") => {
+                                        content.push(Content::Image(ImageSource::Base64 {
+                                            media_type: str_field(src, "media_type"),
+                                            data: str_field(src, "data"),
+                                        }))
+                                    }
+                                    Some("url") => content.push(Content::Image(ImageSource::Url(
+                                        str_field(src, "url"),
+                                    ))),
+                                    _ => {
+                                        req.warnings.push("dropped unsupported image source".into())
+                                    }
                                 }
                             }
                         }
@@ -100,8 +102,9 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
                                         name: None,
                                     });
                                 } else {
-                                    req.warnings
-                                        .push("document block with non-base64 source dropped".into());
+                                    req.warnings.push(
+                                        "document block with non-base64 source dropped".into(),
+                                    );
                                 }
                             }
                         }
@@ -120,7 +123,8 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
                                     for it in items {
                                         match it.get("type").and_then(Value::as_str) {
                                             Some("text") => {
-                                                if let Some(t) = it.get("text").and_then(Value::as_str)
+                                                if let Some(t) =
+                                                    it.get("text").and_then(Value::as_str)
                                                 {
                                                     inner.push(Content::Text(t.to_string()));
                                                 }
@@ -167,7 +171,12 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
         req.messages.push(Message { role, content });
     }
 
-    for t in body.get("tools").and_then(Value::as_array).into_iter().flatten() {
+    for t in body
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let name = str_field(t, "name");
         if name.is_empty() {
             continue;
@@ -545,19 +554,16 @@ impl AnthropicSseParser {
             }
             "content_block_start" => {
                 let cb = v.get("content_block").cloned().unwrap_or(Value::Null);
-                match cb.get("type").and_then(Value::as_str).unwrap_or("") {
-                    "tool_use" => {
-                        let block = v.get("index").and_then(Value::as_u64).unwrap_or(0);
-                        let ord = self.tool_count;
-                        self.tool_count += 1;
-                        self.block_to_tool.insert(block, ord);
-                        out.push(StreamEvent::ToolStart {
-                            index: ord,
-                            id: str_field(&cb, "id"),
-                            name: str_field(&cb, "name"),
-                        });
-                    }
-                    _ => {}
+                if cb.get("type").and_then(Value::as_str) == Some("tool_use") {
+                    let block = v.get("index").and_then(Value::as_u64).unwrap_or(0);
+                    let ord = self.tool_count;
+                    self.tool_count += 1;
+                    self.block_to_tool.insert(block, ord);
+                    out.push(StreamEvent::ToolStart {
+                        index: ord,
+                        id: str_field(&cb, "id"),
+                        name: str_field(&cb, "name"),
+                    });
                 }
             }
             "content_block_delta" => {
@@ -623,10 +629,7 @@ pub fn parse_usage(u: &Value) -> Usage {
 }
 
 fn str_field(v: &Value, key: &str) -> String {
-    v.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
 /// Render an IR request as an Anthropic Messages body.
@@ -667,9 +670,7 @@ pub fn render_request(req: &Request) -> Value {
                     }
                 }
                 Content::Document {
-                    media_type,
-                    data,
-                    ..
+                    media_type, data, ..
                 } => {
                     only_text = false;
                     blocks.push(json!({
@@ -826,4 +827,16 @@ pub fn parse_response(body: &Value) -> Result<Response, String> {
             .map(map_stop_reason),
         usage: body.get("usage").map(parse_usage).unwrap_or_default(),
     })
+}
+
+impl Default for AnthropicSse {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for AnthropicSseParser {
+    fn default() -> Self {
+        Self::new()
+    }
 }

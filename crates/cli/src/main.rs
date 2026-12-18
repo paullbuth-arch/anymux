@@ -1,5 +1,5 @@
-use anyhow::Result;
 use anyhow::Context;
+use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +13,11 @@ use anymux_core::state::AppState;
 use anymux_core::store::Store;
 
 #[derive(Parser)]
-#[command(name = "anymux", version, about = "Local universal protocol translator for AI model gateways")]
+#[command(
+    name = "anymux",
+    version,
+    about = "Local universal protocol translator for AI model gateways"
+)]
 struct Cli {
     /// Override the data directory (default: %APPDATA%/anymux or ~/.config/anymux)
     #[arg(long, global = true)]
@@ -84,7 +88,11 @@ async fn main() -> Result<()> {
     // Windows paths passed from git-bash in MSYS form (/e/...) are converted by the OS layer
     // for some APIs but not all; normalize to a native absolute path up front.
     let home = resolve_home(&cli);
-    let home = if home.is_relative() { std::env::current_dir()?.join(home) } else { home };
+    let home = if home.is_relative() {
+        std::env::current_dir()?.join(home)
+    } else {
+        home
+    };
     let home = std::fs::canonicalize(&home).unwrap_or(home);
     // Strip the Windows extended-length prefix (\\?\), which SQLite rejects.
     let home = {
@@ -178,5 +186,3 @@ async fn main() -> Result<()> {
         Commands::Autostart { action } => server::autostart(&home, &action),
     }
 }
-
-

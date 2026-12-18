@@ -33,7 +33,10 @@ pub enum ImageSource {
 #[derive(Clone, Debug)]
 pub enum Content {
     Text(String),
-    Thinking { text: String, signature: Option<String> },
+    Thinking {
+        text: String,
+        signature: Option<String>,
+    },
     Image(ImageSource),
     Document {
         media_type: String,

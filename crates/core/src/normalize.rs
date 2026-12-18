@@ -208,7 +208,8 @@ pub fn estimate_input_tokens(req: &Request) -> u32 {
         }
     }
     for t in &req.tools {
-        chars += t.name.len() + t.description.as_deref().unwrap_or("").len()
+        chars += t.name.len()
+            + t.description.as_deref().unwrap_or("").len()
             + t.parameters.to_string().len();
     }
     ((chars as f64 / 3.5).ceil() as u32).max(1)
@@ -263,9 +264,9 @@ mod tests {
         let mut profile = baseline_profile("deepseek-v4-pro");
         profile.vision = Some(Field::new(false, Source::Learned, 0.8));
         let mut req = req_with_effort(None);
-        req.messages[0].content.push(Content::Image(ImageSource::Url(
-            "https://x/y.png".into(),
-        )));
+        req.messages[0]
+            .content
+            .push(Content::Image(ImageSource::Url("https://x/y.png".into())));
         assert!(matches!(
             normalize(&mut req, &profile, &Protocol::OpenaiChatCompletions),
             Err(NormalizeError::Rejected(_))
@@ -284,7 +285,10 @@ mod tests {
             strict: Some(true),
         });
         let r = normalize(&mut req, &profile, &Protocol::OpenaiChatCompletions).unwrap();
-        assert!(matches!(req.response_format, Some(ResponseFormat::JsonObject)));
+        assert!(matches!(
+            req.response_format,
+            Some(ResponseFormat::JsonObject)
+        ));
         assert!(r.warnings.iter().any(|w| w.contains("downgraded")));
     }
 }

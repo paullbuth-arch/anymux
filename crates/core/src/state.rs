@@ -72,16 +72,25 @@ impl AppState {
         crate::store::effective_profile(model_id, upstream, stored.as_ref(), manual.as_ref())
     }
 
-    pub fn set_capability(&self, model_id: &str, profile: &CapabilityProfile) -> anyhow::Result<()> {
+    pub fn set_capability(
+        &self,
+        model_id: &str,
+        profile: &CapabilityProfile,
+    ) -> anyhow::Result<()> {
         self.store.save_capability(model_id, profile)?;
-        lockutil::write(&self.capabilities)
-            .insert(model_id.to_string(), profile.clone());
+        lockutil::write(&self.capabilities).insert(model_id.to_string(), profile.clone());
         Ok(())
     }
 
     /// Apply a passive-learning event from an upstream error response. Only strengthens false/
     /// unsupported facts; never downgrades a manual override.
-    pub fn learn_from_error(&self, model_id: &str, upstream_model: &str, status: u16, body: &str) -> Vec<String> {
+    pub fn learn_from_error(
+        &self,
+        model_id: &str,
+        upstream_model: &str,
+        status: u16,
+        body: &str,
+    ) -> Vec<String> {
         let mut changes = Vec::new();
         if status < 400 {
             return changes;
@@ -92,21 +101,32 @@ impl AppState {
             return changes;
         }
         let mut learnings: Vec<(Learning, &str)> = Vec::new();
-        if lower.contains("image") && (lower.contains("not support") || lower.contains("unsupported") || lower.contains("invalid content") || lower.contains("cannot"))
+        if lower.contains("image")
+            && (lower.contains("not support")
+                || lower.contains("unsupported")
+                || lower.contains("invalid content")
+                || lower.contains("cannot"))
         {
             learnings.push((Learning::NoVision, "vision=false"));
         }
-        if lower.contains("json_schema") || (lower.contains("response_format") && lower.contains("not support")) {
+        if lower.contains("json_schema")
+            || (lower.contains("response_format") && lower.contains("not support"))
+        {
             if lower.contains("json_schema") {
                 learnings.push((Learning::NoJsonSchema, "json_schema=false"));
             } else {
                 learnings.push((Learning::NoJsonObject, "json_object=false"));
             }
         }
-        if lower.contains("reasoning_effort") || lower.contains("thinking") || lower.contains("effort") {
-            if lower.contains("not support") || lower.contains("unsupported") || lower.contains("invalid") || lower.contains("unknown") {
-                learnings.push((Learning::NoThinking, "effort unsupported"));
-            }
+        if (lower.contains("reasoning_effort")
+            || lower.contains("thinking")
+            || lower.contains("effort"))
+            && (lower.contains("not support")
+                || lower.contains("unsupported")
+                || lower.contains("invalid")
+                || lower.contains("unknown"))
+        {
+            learnings.push((Learning::NoThinking, "effort unsupported"));
         }
         let mut updated = self.profile_for(model_id, upstream_model);
         let mut dirty = false;
@@ -139,7 +159,12 @@ impl AppState {
                 }
                 _ => {}
             }
-            let _ = self.store.record_learning(model_id, desc, "learned", &format!("status {status}: {}", snippet(body, 160)));
+            let _ = self.store.record_learning(
+                model_id,
+                desc,
+                "learned",
+                &format!("status {status}: {}", snippet(body, 160)),
+            );
             changes.push(format!("{desc} ({desc})"));
         }
         if dirty {
@@ -162,7 +187,9 @@ impl AppState {
     pub fn probes_snapshot(&self) -> Vec<crate::store::ModelRec> {
         lockutil::read(&self.probes).clone()
     }
-    pub fn manual_snapshot(&self) -> std::collections::HashMap<String, crate::store::ManualOverride> {
+    pub fn manual_snapshot(
+        &self,
+    ) -> std::collections::HashMap<String, crate::store::ManualOverride> {
         lockutil::read(&self.manual).clone()
     }
     pub fn capabilities_snapshot(&self) -> std::collections::HashMap<String, CapabilityProfile> {
@@ -171,7 +198,11 @@ impl AppState {
     pub fn replace_probes(&self, probes: Vec<crate::store::ModelRec>) {
         *lockutil::write(&self.probes) = probes;
     }
-    pub fn set_manual(&self, model_id: &str, ov: Option<crate::store::ManualOverride>) -> anyhow::Result<()> {
+    pub fn set_manual(
+        &self,
+        model_id: &str,
+        ov: Option<crate::store::ManualOverride>,
+    ) -> anyhow::Result<()> {
         match ov {
             Some(o) if !o.is_empty() => {
                 self.store.save_override(model_id, &o)?;

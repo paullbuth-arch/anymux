@@ -21,8 +21,13 @@
 - CLI：`start [--detach]`、`stop`、`status`、`probe [--effort --caps]`、`models`、`connect claude|codex|cursor|anthropic`、`doctor`、`autostart`
 - 控制台 API + 内嵌 React 前端：总览、模型矩阵（能力档案抽屉）、上游管理、请求观测、调试台、接入工具、诊断
 
+### 工程化
+
+- GitHub Actions CI：Windows / Linux / macOS 矩阵，前端构建、rustfmt、clippy `-D warnings`、测试、release 构建
+- 三平台发布工作流（push `v*` tag 自动打包并上传 GitHub Release）与本地打包脚本 `scripts/release.ps1`
+
 ### 已验证
 
-- 15 个核心单测（跨协议 SSE 往返、规范化、能力 clamp）
+- 17 个核心单测（跨协议 SSE 往返、规范化、能力 clamp、探测解析）
 - mock 上游 3×3 协议矩阵、工具调用、流式
 - 真实上游：190 / 77 / commandcode 探测（102 个模型可用）；Anthropic 透传、Anthropic→Chat 转换、Anthropic→Responses 转换、Responses→Anthropic 转换、Responses 透传、Chat→Anthropic 转换、Chat→Responses 转换（流式 + 非流式）

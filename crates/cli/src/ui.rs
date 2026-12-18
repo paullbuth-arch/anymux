@@ -64,8 +64,11 @@ pub async fn serve_asset(Path(path): Path<String>) -> Response {
         if let Some(content) = Assets::get(&cand) {
             let mime = mime_guess::from_path(&cand).first_or_octet_stream();
             let mut resp = Response::new(axum::body::Body::from(content.data.into_owned()));
-            resp.headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_str(mime.as_ref())
+                    .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+            );
             resp.headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
             return resp;
@@ -82,7 +85,10 @@ fn is_loopback(headers: &HeaderMap, connect_info: Option<std::net::SocketAddr>) 
             return false;
         }
     }
-    let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     let host_only = host.split(':').next().unwrap_or("");
     host_only == "127.0.0.1" || host_only == "localhost" || host_only == "[::1]"
 }
@@ -141,7 +147,11 @@ pub struct ModelQuery {
 
 pub async fn api_models(State(app): State<Arc<AppState>>, Query(q): Query<ModelQuery>) -> Response {
     let mut rows = server::model_rows(&app);
-    if let Some(q) = q.q.as_deref().map(|s| s.to_lowercase()).filter(|s| !s.is_empty()) {
+    if let Some(q) =
+        q.q.as_deref()
+            .map(|s| s.to_lowercase())
+            .filter(|s| !s.is_empty())
+    {
         rows.retain(|r| {
             let id = r["model_id"].as_str().unwrap_or("").to_lowercase();
             let up = r["upstream_model"].as_str().unwrap_or("").to_lowercase();
@@ -155,7 +165,10 @@ pub async fn api_models(State(app): State<Arc<AppState>>, Query(q): Query<ModelQ
     Json(json!({"models": rows, "job": server::job_snapshot()})).into_response()
 }
 
-pub async fn api_model_profile(State(app): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Response {
+pub async fn api_model_profile(
+    State(app): State<Arc<AppState>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     let Some(model_id) = q.get("model_id") else {
         return server_error(StatusCode::BAD_REQUEST, "model_id required");
     };
@@ -252,7 +265,12 @@ pub async fn api_model_probe_options(
         return server_error(StatusCode::NOT_FOUND, "unknown model");
     };
     let cfg = app.config();
-    let Some(provider) = cfg.providers.iter().find(|p| p.id == route.provider_id).cloned() else {
+    let Some(provider) = cfg
+        .providers
+        .iter()
+        .find(|p| p.id == route.provider_id)
+        .cloned()
+    else {
         return server_error(StatusCode::NOT_FOUND, "provider missing");
     };
     let client = ProbeClient::new(Duration::from_secs(30));
@@ -271,26 +289,49 @@ pub async fn api_model_probe_options(
                 )
                 .await;
                 if !levels.is_empty() {
-                    profile.levels = Some(anymux_core::capabilities::Field::new(levels.clone(), Source::Probe, 0.85));
+                    profile.levels = Some(anymux_core::capabilities::Field::new(
+                        levels.clone(),
+                        Source::Probe,
+                        0.85,
+                    ));
                     if let Some(d) = default {
-                        profile.default_level = Some(anymux_core::capabilities::Field::new(d, Source::Probe, 0.8));
+                        profile.default_level =
+                            Some(anymux_core::capabilities::Field::new(d, Source::Probe, 0.8));
                     }
                 }
                 summary.insert("effort".into(), json!({"levels": levels.iter().map(|l| l.as_str()).collect::<Vec<_>>(), "default": default.map(|l| l.as_str())}));
             }
             "vision" | "json" => {
-                let caps = anymux_core::probe::probe_capabilities(&client, &provider, &route.native_protocol, &route.upstream_model).await;
+                let caps = anymux_core::probe::probe_capabilities(
+                    &client,
+                    &provider,
+                    &route.native_protocol,
+                    &route.upstream_model,
+                )
+                .await;
                 if opt == "vision" {
                     if let Some(ok) = caps.pointer("/vision/ok").and_then(Value::as_bool) {
-                        profile.vision = Some(anymux_core::capabilities::Field::new(ok, Source::Probe, 0.8));
+                        profile.vision = Some(anymux_core::capabilities::Field::new(
+                            ok,
+                            Source::Probe,
+                            0.8,
+                        ));
                     }
                     summary.insert("vision".into(), caps["vision"].clone());
                 } else {
                     if let Some(ok) = caps.pointer("/json_object/ok").and_then(Value::as_bool) {
-                        profile.json_object = Some(anymux_core::capabilities::Field::new(ok, Source::Probe, 0.8));
+                        profile.json_object = Some(anymux_core::capabilities::Field::new(
+                            ok,
+                            Source::Probe,
+                            0.8,
+                        ));
                     }
                     if let Some(ok) = caps.pointer("/json_schema/ok").and_then(Value::as_bool) {
-                        profile.json_schema = Some(anymux_core::capabilities::Field::new(ok, Source::Probe, 0.8));
+                        profile.json_schema = Some(anymux_core::capabilities::Field::new(
+                            ok,
+                            Source::Probe,
+                            0.8,
+                        ));
                     }
                     summary.insert("json_object".into(), caps["json_object"].clone());
                     summary.insert("json_schema".into(), caps["json_schema"].clone());
@@ -381,7 +422,11 @@ pub async fn api_provider_upsert(
                 .chars()
                 .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
                 .collect();
-            if slug.is_empty() { "provider".into() } else { slug }
+            if slug.is_empty() {
+                "provider".into()
+            } else {
+                slug
+            }
         });
     let models_provided = body.models.is_some();
     let models: Vec<String> = body
@@ -505,7 +550,12 @@ pub async fn api_probe(
     let cfg = app.config();
     let ids: Vec<String> = match body.providers {
         Some(list) if !list.is_empty() => list,
-        _ => cfg.providers.iter().filter(|p| p.enabled).map(|p| p.id.clone()).collect(),
+        _ => cfg
+            .providers
+            .iter()
+            .filter(|p| p.enabled)
+            .map(|p| p.id.clone())
+            .collect(),
     };
     server::spawn_probe(app.clone(), ids, body.force, body.effort, body.caps);
     Json(json!({"ok": true, "started": true})).into_response()
@@ -523,7 +573,10 @@ pub struct LogsQuery {
 
 pub async fn api_logs(State(app): State<Arc<AppState>>, Query(q): Query<LogsQuery>) -> Response {
     let limit = q.limit.unwrap_or(200).min(2000);
-    match app.store.query_requests(limit, q.model.as_deref(), q.status.as_deref()) {
+    match app
+        .store
+        .query_requests(limit, q.model.as_deref(), q.status.as_deref())
+    {
         Ok(rows) => Json(json!({"requests": rows})).into_response(),
         Err(e) => server_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
@@ -546,11 +599,15 @@ pub struct ConnectQuery {
     tool: Option<String>,
 }
 
-pub async fn api_connect_info(State(app): State<Arc<AppState>>, Query(q): Query<ConnectQuery>) -> Response {
+pub async fn api_connect_info(
+    State(app): State<Arc<AppState>>,
+    Query(q): Query<ConnectQuery>,
+) -> Response {
     let cfg = app.config();
     let port = cfg.server.port;
     let tool = q.tool.unwrap_or_else(|| "claude".into());
-    let snippet = crate::connect::connect(&app, &tool, port, true).unwrap_or_else(|e| format!("error: {e}"));
+    let snippet =
+        crate::connect::connect(&app, &tool, port, true).unwrap_or_else(|e| format!("error: {e}"));
     let claude_path = dirs::home_dir()
         .unwrap_or_default()
         .join(".claude")
@@ -559,7 +616,11 @@ pub async fn api_connect_info(State(app): State<Arc<AppState>>, Query(q): Query<
     let global_base = std::fs::read_to_string(&claude_path)
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v.pointer("/env/ANTHROPIC_BASE_URL").and_then(Value::as_str).map(String::from));
+        .and_then(|v| {
+            v.pointer("/env/ANTHROPIC_BASE_URL")
+                .and_then(Value::as_str)
+                .map(String::from)
+        });
     let tools = vec![
         json!({"id": "claude", "name": "Claude Code", "writable": true, "detected": claude_global_exists, "current_base": global_base}),
         json!({"id": "codex", "name": "Codex CLI", "writable": false, "detected": dirs::home_dir().map(|h| h.join(".codex").join("config.toml").exists()).unwrap_or(false)}),
@@ -631,11 +692,14 @@ pub async fn api_playground(
         .and_then(Protocol::parse)
         .unwrap_or(Protocol::AnthropicMessages);
     let client = reqwest::Client::new();
-    let url = format!("http://127.0.0.1:{port}{}", match proto {
-        Protocol::AnthropicMessages => "/v1/messages",
-        Protocol::OpenaiChatCompletions => "/v1/chat/completions",
-        Protocol::OpenaiResponses => "/v1/responses",
-    });
+    let url = format!(
+        "http://127.0.0.1:{port}{}",
+        match proto {
+            Protocol::AnthropicMessages => "/v1/messages",
+            Protocol::OpenaiChatCompletions => "/v1/chat/completions",
+            Protocol::OpenaiResponses => "/v1/responses",
+        }
+    );
     let default_max = body.max_tokens.unwrap_or(512);
     let req_body = match proto {
         Protocol::AnthropicMessages => {
@@ -685,7 +749,8 @@ pub async fn api_playground(
             }
             if let Some(e) = &body.effort {
                 if !e.is_empty() && e != "default" {
-                    v["reasoning"] = json!({"effort": if e == "off" { "none" } else { e.as_str() }});
+                    v["reasoning"] =
+                        json!({"effort": if e == "off" { "none" } else { e.as_str() }});
                 }
             }
             v
@@ -706,7 +771,8 @@ pub async fn api_playground(
             let text = resp.text().await.unwrap_or_default();
             let ms = started.elapsed().as_millis() as u64;
             // Return raw text; the frontend extracts text from JSON or SSE itself.
-            Json(json!({"ok": status < 400, "status": status, "ms": ms, "body": text})).into_response()
+            Json(json!({"ok": status < 400, "status": status, "ms": ms, "body": text}))
+                .into_response()
         }
         Err(e) => server_error(StatusCode::BAD_GATEWAY, &e.to_string()),
     }
@@ -753,7 +819,10 @@ pub async fn api_settings(
         }
     });
     match res {
-        Ok(()) => Json(json!({"ok": true, "note": "restart the gateway for host/port changes to take effect"})).into_response(),
+        Ok(()) => Json(
+            json!({"ok": true, "note": "restart the gateway for host/port changes to take effect"}),
+        )
+        .into_response(),
         Err(e) => server_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }

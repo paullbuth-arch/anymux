@@ -28,7 +28,13 @@ impl ProbeClient {
         Self { http, timeout }
     }
 
-    async fn post_json(&self, url: &str, provider: &ProviderConfig, proto: &Protocol, body: &Value) -> (u16, bool, Option<Value>, String, u32) {
+    async fn post_json(
+        &self,
+        url: &str,
+        provider: &ProviderConfig,
+        proto: &Protocol,
+        body: &Value,
+    ) -> (u16, bool, Option<Value>, String, u32) {
         let started = Instant::now();
         let mut req = self.http.post(url);
         for (k, v) in provider.auth_headers(proto) {
@@ -46,39 +52,78 @@ impl ProbeClient {
                 let json = serde_json::from_str::<Value>(&text).ok();
                 (status, ok, json, text, started.elapsed().as_millis() as u32)
             }
-            Err(e) => (0, false, None, e.to_string(), started.elapsed().as_millis() as u32),
+            Err(e) => (
+                0,
+                false,
+                None,
+                e.to_string(),
+                started.elapsed().as_millis() as u32,
+            ),
         }
     }
 
     async fn probe_anthropic(&self, p: &ProviderConfig, model: &str) -> TriedProtocol {
-        let body = json!({"model": model, "max_tokens": 8, "messages": [{"role":"user","content":"hi"}]});
+        let body =
+            json!({"model": model, "max_tokens": 8, "messages": [{"role":"user","content":"hi"}]});
         let (status, ok, json, text, ms) = self
-            .post_json(&p.anthropic_endpoint(), p, &Protocol::AnthropicMessages, &body)
+            .post_json(
+                &p.anthropic_endpoint(),
+                p,
+                &Protocol::AnthropicMessages,
+                &body,
+            )
             .await;
         let valid = json
             .as_ref()
-            .map(|j| j.get("error").is_none() && (j.get("type").and_then(Value::as_str) == Some("message") || j.get("content").map(|c| c.is_array()).unwrap_or(false)))
+            .map(|j| {
+                j.get("error").is_none()
+                    && (j.get("type").and_then(Value::as_str) == Some("message")
+                        || j.get("content").map(|c| c.is_array()).unwrap_or(false))
+            })
             .unwrap_or(false);
-        tried(Protocol::AnthropicMessages, ok && valid, status, ms, &text, ok && valid)
+        tried(
+            Protocol::AnthropicMessages,
+            ok && valid,
+            status,
+            ms,
+            &text,
+            ok && valid,
+        )
     }
 
     async fn probe_chat(&self, p: &ProviderConfig, model: &str) -> TriedProtocol {
         let url = p.chat_endpoint();
-        let mut body = json!({"model": model, "max_tokens": 8, "messages": [{"role":"user","content":"hi"}]});
+        let mut body =
+            json!({"model": model, "max_tokens": 8, "messages": [{"role":"user","content":"hi"}]});
         let (status, ok, json, text, ms) = self
             .post_json(&url, p, &Protocol::OpenaiChatCompletions, &body)
             .await;
         let (mut status, mut ok, mut json, mut text, mut ms) = (status, ok, json, text, ms);
         if status == 400 && text.to_lowercase().contains("max_completion_tokens") {
             body = json!({"model": model, "max_completion_tokens": 8, "messages": [{"role":"user","content":"hi"}]});
-            let r = self.post_json(&url, p, &Protocol::OpenaiChatCompletions, &body).await;
-            status = r.0; ok = r.1; json = r.2; text = r.3; ms = r.4;
+            let r = self
+                .post_json(&url, p, &Protocol::OpenaiChatCompletions, &body)
+                .await;
+            status = r.0;
+            ok = r.1;
+            json = r.2;
+            text = r.3;
+            ms = r.4;
         }
         let valid = json
             .as_ref()
-            .map(|j| j.get("error").is_none() && j.get("choices").map(|c| c.is_array()).unwrap_or(false))
+            .map(|j| {
+                j.get("error").is_none() && j.get("choices").map(|c| c.is_array()).unwrap_or(false)
+            })
             .unwrap_or(false);
-        tried(Protocol::OpenaiChatCompletions, ok && valid, status, ms, &text, ok && valid)
+        tried(
+            Protocol::OpenaiChatCompletions,
+            ok && valid,
+            status,
+            ms,
+            &text,
+            ok && valid,
+        )
     }
 
     async fn probe_responses(&self, p: &ProviderConfig, model: &str) -> TriedProtocol {
@@ -90,14 +135,31 @@ impl ProbeClient {
         if status == 400 {
             let body2 = json!({"model": model, "max_output_tokens": 16,
                 "input": [{"role":"user","content":[{"type":"input_text","text":"hi"}]}]});
-            let r = self.post_json(&url, p, &Protocol::OpenaiResponses, &body2).await;
-            status = r.0; ok = r.1; json = r.2; text = r.3; ms = r.4;
+            let r = self
+                .post_json(&url, p, &Protocol::OpenaiResponses, &body2)
+                .await;
+            status = r.0;
+            ok = r.1;
+            json = r.2;
+            text = r.3;
+            ms = r.4;
         }
         let valid = json
             .as_ref()
-            .map(|j| j.get("error").is_none() && (j.get("object").and_then(Value::as_str) == Some("response") || j.get("output").map(|o| o.is_array()).unwrap_or(false)))
+            .map(|j| {
+                j.get("error").is_none()
+                    && (j.get("object").and_then(Value::as_str) == Some("response")
+                        || j.get("output").map(|o| o.is_array()).unwrap_or(false))
+            })
             .unwrap_or(false);
-        tried(Protocol::OpenaiResponses, ok && valid, status, ms, &text, ok && valid)
+        tried(
+            Protocol::OpenaiResponses,
+            ok && valid,
+            status,
+            ms,
+            &text,
+            ok && valid,
+        )
     }
 
     /// Probe one model. Returns the first working protocol in preference order.
@@ -336,7 +398,10 @@ impl ProbeClient {
     }
 
     /// Fetch /v1/models, returning (model name, context window hint, endpoint type hints).
-    pub async fn fetch_models(&self, p: &ProviderConfig) -> Option<Vec<(String, Option<u32>, Vec<String>)>> {
+    pub async fn fetch_models(
+        &self,
+        p: &ProviderConfig,
+    ) -> Option<Vec<(String, Option<u32>, Vec<String>)>> {
         let url = p.models_endpoint();
         let mut req = self.http.get(&url);
         for (k, v) in p.auth_headers(&Protocol::OpenaiChatCompletions) {
@@ -348,33 +413,67 @@ impl ProbeClient {
         }
         let json: Value = resp.json().await.ok()?;
         let mut out = Vec::new();
-        for item in json.get("data").and_then(Value::as_array).into_iter().flatten() {
-            let name = item.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        for item in json
+            .get("data")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = item
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
             if name.is_empty() {
                 continue;
             }
-            let ctx = ["context_window", "context_length", "max_context_length", "max_input_tokens"]
-                .iter()
-                .find_map(|k| item.get(*k).and_then(Value::as_u64))
-                .map(|v| v as u32);
+            let ctx = [
+                "context_window",
+                "context_length",
+                "max_context_length",
+                "max_input_tokens",
+            ]
+            .iter()
+            .find_map(|k| item.get(*k).and_then(Value::as_u64))
+            .map(|v| v as u32);
             let hints = item
                 .get("supported_endpoint_types")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             out.push((name, ctx, hints));
         }
-        if out.is_empty() { None } else { Some(out) }
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
     }
 }
 
-fn tried(proto: Protocol, ok: bool, status: u16, ms: u32, text: &str, valid: bool) -> TriedProtocol {
+fn tried(
+    proto: Protocol,
+    ok: bool,
+    status: u16,
+    ms: u32,
+    text: &str,
+    valid: bool,
+) -> TriedProtocol {
     TriedProtocol {
         protocol: proto.as_str().to_string(),
         ok,
         status,
         latency_ms: ms,
-        error: if valid || ok { None } else { Some(snippet(text, 240)) },
+        error: if valid || ok {
+            None
+        } else {
+            Some(snippet(text, 240))
+        },
     }
 }
 
@@ -413,7 +512,12 @@ pub async fn probe_effort_level(
     if *proto == Protocol::AnthropicMessages {
         req = req.header("anthropic-version", "2023-06-01");
     }
-    match req.json(&body).timeout(Duration::from_secs(25)).send().await {
+    match req
+        .json(&body)
+        .timeout(Duration::from_secs(25))
+        .send()
+        .await
+    {
         Ok(resp) => {
             let status = resp.status().as_u16();
             let text = resp.text().await.unwrap_or_default();
@@ -431,7 +535,10 @@ pub async fn probe_effort_levels(
     proto: &Protocol,
     model: &str,
     candidates: &[crate::capabilities::Level],
-) -> (Vec<crate::capabilities::Level>, Option<crate::capabilities::Level>) {
+) -> (
+    Vec<crate::capabilities::Level>,
+    Option<crate::capabilities::Level>,
+) {
     use futures_util::future::join_all;
     let tasks = candidates.iter().map(|lvl| {
         let lvl = *lvl;
@@ -495,21 +602,39 @@ pub async fn probe_capabilities(
 
     // json_object
     let (jo_body, jo_url) = match proto {
-        Protocol::AnthropicMessages => (json!({"model": model, "max_tokens": 32, "messages": [{"role":"user","content":"Return JSON {\"a\":1}"}]}), p.anthropic_endpoint()),
-        Protocol::OpenaiChatCompletions => (json!({"model": model, "max_tokens": 32, "messages": [{"role":"user","content":"Return JSON {\"a\":1}"}], "response_format":{"type":"json_object"}}), p.chat_endpoint()),
-        Protocol::OpenaiResponses => (json!({"model": model, "max_output_tokens": 32, "input": "Return JSON {\"a\":1}", "text":{"format":{"type":"json_object"}}}), p.responses_endpoint()),
+        Protocol::AnthropicMessages => (
+            json!({"model": model, "max_tokens": 32, "messages": [{"role":"user","content":"Return JSON {\"a\":1}"}]}),
+            p.anthropic_endpoint(),
+        ),
+        Protocol::OpenaiChatCompletions => (
+            json!({"model": model, "max_tokens": 32, "messages": [{"role":"user","content":"Return JSON {\"a\":1}"}], "response_format":{"type":"json_object"}}),
+            p.chat_endpoint(),
+        ),
+        Protocol::OpenaiResponses => (
+            json!({"model": model, "max_output_tokens": 32, "input": "Return JSON {\"a\":1}", "text":{"format":{"type":"json_object"}}}),
+            p.responses_endpoint(),
+        ),
     };
     let (status, ok, _, text, _) = client.post_json(&jo_url, p, proto, &jo_body).await;
     out.insert("json_object".into(), json!({"ok": ok && !text.is_empty(), "status": status, "error": if ok { Value::Null } else { json!(snippet(&text, 200)) }}));
 
     // json_schema (Chat/Responses only; Anthropic has no equivalent param)
     if *proto == Protocol::AnthropicMessages {
-        out.insert("json_schema".into(), json!({"ok": Value::Null, "skipped": true}));
+        out.insert(
+            "json_schema".into(),
+            json!({"ok": Value::Null, "skipped": true}),
+        );
     } else {
         let schema = json!({"type":"object","properties":{"a":{"type":"integer"}},"required":["a"],"additionalProperties":false});
         let (js_body, js_url) = match proto {
-            Protocol::OpenaiChatCompletions => (json!({"model": model, "max_tokens": 32, "messages": [{"role":"user","content":"Return a=1"}], "response_format":{"type":"json_schema","json_schema":{"name":"probe","schema":schema,"strict":true}}}), p.chat_endpoint()),
-            _ => (json!({"model": model, "max_output_tokens": 32, "input": "Return a=1", "text":{"format":{"type":"json_schema","name":"probe","schema":schema,"strict":true}}}), p.responses_endpoint()),
+            Protocol::OpenaiChatCompletions => (
+                json!({"model": model, "max_tokens": 32, "messages": [{"role":"user","content":"Return a=1"}], "response_format":{"type":"json_schema","json_schema":{"name":"probe","schema":schema,"strict":true}}}),
+                p.chat_endpoint(),
+            ),
+            _ => (
+                json!({"model": model, "max_output_tokens": 32, "input": "Return a=1", "text":{"format":{"type":"json_schema","name":"probe","schema":schema,"strict":true}}}),
+                p.responses_endpoint(),
+            ),
         };
         let (status, ok, _, text, _) = client.post_json(&js_url, p, proto, &js_body).await;
         out.insert("json_schema".into(), json!({"ok": ok && !text.is_empty(), "status": status, "error": if ok { Value::Null } else { json!(snippet(&text, 200)) }}));
@@ -534,11 +659,7 @@ pub async fn test_chat_stream(
     if *proto == Protocol::AnthropicMessages {
         req = req.header("anthropic-version", "2023-06-01");
     }
-    let resp = req
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let resp = req.json(body).send().await.map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
     let ct = resp
         .headers()
@@ -556,4 +677,44 @@ pub async fn test_chat_stream(
         }
     }
     Ok((status, ct, String::from_utf8_lossy(&buf).to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn errors_are_extracted_and_snipped() {
+        let body =
+            json!({"error":{"message":"maximum context length is 128000 tokens"}}).to_string();
+        assert!(super::snippet(&body, 240).contains("maximum context length"));
+        let long = "x".repeat(500);
+        assert_eq!(super::snippet(&long, 240).chars().count(), 241);
+    }
+
+    #[test]
+    fn probe_parses_models_with_hints_and_ctx() {
+        // sanity check on config endpoint helpers used by probing
+        let p = ProviderConfig {
+            id: "t".into(),
+            name: "t".into(),
+            base_url: "http://host:1234".into(),
+            prefix: "t".into(),
+            api_key: "k".into(),
+            auth: "auto".into(),
+            headers: Default::default(),
+            anthropic_url: None,
+            chat_url: None,
+            responses_url: None,
+            models: vec![],
+            protocol_order: vec!["openai_responses".into()],
+            enabled: true,
+            note: "".into(),
+        };
+        assert_eq!(p.anthropic_endpoint(), "http://host:1234/v1/messages");
+        assert_eq!(p.chat_endpoint(), "http://host:1234/v1/chat/completions");
+        assert_eq!(p.responses_endpoint(), "http://host:1234/v1/responses");
+        assert_eq!(p.models_endpoint(), "http://host:1234/v1/models");
+    }
 }

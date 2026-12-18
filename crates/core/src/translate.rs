@@ -44,9 +44,13 @@ pub enum StreamParser {
 impl StreamParser {
     pub fn new(proto: Protocol) -> Self {
         match proto {
-            Protocol::AnthropicMessages => StreamParser::Anthropic(anthropic::AnthropicSseParser::new()),
+            Protocol::AnthropicMessages => {
+                StreamParser::Anthropic(anthropic::AnthropicSseParser::new())
+            }
             Protocol::OpenaiChatCompletions => StreamParser::Chat(chat::ChatStreamParser::new()),
-            Protocol::OpenaiResponses => StreamParser::Responses(responses::ResponsesStreamParser::new()),
+            Protocol::OpenaiResponses => {
+                StreamParser::Responses(responses::ResponsesStreamParser::new())
+            }
         }
     }
     pub fn push_line(&mut self, line: &str) -> Vec<StreamEvent> {
@@ -162,7 +166,9 @@ pub fn translate_error(status: u16, body: &str) -> String {
         };
     }
     if status == 401 || status == 403 {
-        return format!("upstream denied the request (check the provider API key/permissions): {raw}");
+        return format!(
+            "upstream denied the request (check the provider API key/permissions): {raw}"
+        );
     }
     if status == 404 {
         return format!("upstream endpoint or model not found: {raw}");
@@ -197,7 +203,12 @@ fn extract_context_limit(lower: &str) -> Option<u64> {
 }
 
 fn extract_requested(lower: &str) -> Option<u64> {
-    for pat in ["resulted in ", "requested ", "you requested ", "this model's maximum context length is "] {
+    for pat in [
+        "resulted in ",
+        "requested ",
+        "you requested ",
+        "this model's maximum context length is ",
+    ] {
         if let Some(idx) = lower.find(pat) {
             let rest = &lower[idx + pat.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -266,10 +277,21 @@ mod tests {
         assert_eq!(parsed.system.as_deref(), Some("be brief"));
         assert_eq!(parsed.effort, Some(Level::High));
         assert_eq!(parsed.tools.len(), 1);
-        let has_image = parsed.messages.iter().any(|m| m.content.iter().any(|c| matches!(c, Content::Image(_))));
+        let has_image = parsed
+            .messages
+            .iter()
+            .any(|m| m.content.iter().any(|c| matches!(c, Content::Image(_))));
         assert!(has_image, "image must survive chat roundtrip");
-        let has_tool_use = parsed.messages.iter().any(|m| m.content.iter().any(|c| matches!(c, Content::ToolUse { .. })));
-        let has_tool_result = parsed.messages.iter().any(|m| m.content.iter().any(|c| matches!(c, Content::ToolResult { .. })));
+        let has_tool_use = parsed.messages.iter().any(|m| {
+            m.content
+                .iter()
+                .any(|c| matches!(c, Content::ToolUse { .. }))
+        });
+        let has_tool_result = parsed.messages.iter().any(|m| {
+            m.content
+                .iter()
+                .any(|c| matches!(c, Content::ToolResult { .. }))
+        });
         assert!(has_tool_use && has_tool_result);
     }
 
@@ -282,8 +304,14 @@ mod tests {
         let parsed = responses::parse_request(&rendered).unwrap();
         assert_eq!(parsed.effort, Some(Level::High));
         assert_eq!(parsed.tools.len(), 1);
-        assert!(parsed.messages.iter().any(|m| m.content.iter().any(|c| matches!(c, Content::ToolUse { .. }))));
-        assert!(parsed.messages.iter().any(|m| m.content.iter().any(|c| matches!(c, Content::ToolResult { .. }))));
+        assert!(parsed.messages.iter().any(|m| m
+            .content
+            .iter()
+            .any(|c| matches!(c, Content::ToolUse { .. }))));
+        assert!(parsed.messages.iter().any(|m| m
+            .content
+            .iter()
+            .any(|c| matches!(c, Content::ToolResult { .. }))));
     }
 
     #[test]
@@ -334,7 +362,11 @@ mod tests {
         assert!(out.contains("event: message_start"));
         assert!(out.contains("\"thinking_delta\""));
         assert!(out.contains("\"text\":\"Hello \"") && out.contains("text_delta"));
-        assert!(out.contains("\"tool_use\"") && out.contains("\"id\":\"call_9\"") && out.contains("\"name\":\"fn\""));
+        assert!(
+            out.contains("\"tool_use\"")
+                && out.contains("\"id\":\"call_9\"")
+                && out.contains("\"name\":\"fn\"")
+        );
         assert!(out.contains("input_json_delta"));
         assert!(out.contains("\\\"x\\\":1"));
         assert!(out.contains("\"stop_reason\":\"tool_use\""));
@@ -404,7 +436,11 @@ mod tests {
         }
         writer.finish(&mut out);
         assert!(out.contains("\"text\":\"Yo\"") && out.contains("text_delta"));
-        assert!(out.contains("\"tool_use\"") && out.contains("\"id\":\"call_2\"") && out.contains("\"name\":\"g\""));
+        assert!(
+            out.contains("\"tool_use\"")
+                && out.contains("\"id\":\"call_2\"")
+                && out.contains("\"name\":\"g\"")
+        );
         assert!(out.contains("{\\\"a\\\":2}"));
         assert!(out.contains("\"stop_reason\":\"tool_use\""));
     }
@@ -436,7 +472,10 @@ mod tests {
 
     #[test]
     fn error_translation_context() {
-        let msg = translate_error(400, r#"{"error":{"message":"This model's maximum context length is 128000 tokens. However, you requested 150000 tokens"}}"#);
+        let msg = translate_error(
+            400,
+            r#"{"error":{"message":"This model's maximum context length is 128000 tokens. However, you requested 150000 tokens"}}"#,
+        );
         assert!(msg.contains("context window exceeded"));
         assert!(msg.contains("128000"));
     }

@@ -3,10 +3,7 @@ use crate::ir::*;
 use serde_json::{json, Value};
 
 fn str_field(v: &Value, key: &str) -> String {
-    v.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
 fn parse_parts(v: &Value, warnings: &mut Vec<String>) -> Vec<Content> {
@@ -81,10 +78,7 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
             req.system = Some(ins.to_string());
         }
     }
-    if let Some(e) = body
-        .pointer("/reasoning/effort")
-        .and_then(Value::as_str)
-    {
+    if let Some(e) = body.pointer("/reasoning/effort").and_then(Value::as_str) {
         req.effort = Level::parse(e);
     }
     if let Some(fmt) = body.pointer("/text/format") {
@@ -122,8 +116,8 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
                 match ty {
                     "function_call" => {
                         let raw = it.get("arguments").and_then(Value::as_str).unwrap_or("{}");
-                        let input = serde_json::from_str(raw)
-                            .unwrap_or_else(|_| json!({"_raw": raw}));
+                        let input =
+                            serde_json::from_str(raw).unwrap_or_else(|_| json!({"_raw": raw}));
                         let call = Content::ToolUse {
                             id: it
                                 .get("call_id")
@@ -191,7 +185,12 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
         _ => {}
     }
 
-    for t in body.get("tools").and_then(Value::as_array).into_iter().flatten() {
+    for t in body
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let ty = t.get("type").and_then(Value::as_str).unwrap_or("function");
         if ty != "function" && t.get("name").is_none() {
             // built-in tools (web_search, file_search, ...) have no cross-provider equivalent
@@ -328,7 +327,11 @@ pub fn render_request(req: &Request) -> Value {
                 for c in &m.content {
                     match c {
                         Content::Text(t) => text.push_str(t),
-                        Content::ToolUse { id, name, input: args } => {
+                        Content::ToolUse {
+                            id,
+                            name,
+                            input: args,
+                        } => {
                             flush_text(&mut text, &mut input);
                             input.push(json!({
                                 "type":"function_call",
@@ -492,9 +495,11 @@ pub fn parse_response(body: &Value) -> Result<Response, String> {
             }
             "function_call" => {
                 saw_tool = true;
-                let raw = item.get("arguments").and_then(Value::as_str).unwrap_or("{}");
-                let input =
-                    serde_json::from_str(raw).unwrap_or_else(|_| json!({"_raw": raw}));
+                let raw = item
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("{}");
+                let input = serde_json::from_str(raw).unwrap_or_else(|_| json!({"_raw": raw}));
                 content.push(Content::ToolUse {
                     id: item
                         .get("call_id")
@@ -512,12 +517,10 @@ pub fn parse_response(body: &Value) -> Result<Response, String> {
     let stop = if saw_tool {
         Some(StopReason::ToolUse)
     } else {
-        body.get("status")
-            .and_then(Value::as_str)
-            .map(|s| match s {
-                "incomplete" => StopReason::MaxTokens,
-                _ => StopReason::EndTurn,
-            })
+        body.get("status").and_then(Value::as_str).map(|s| match s {
+            "incomplete" => StopReason::MaxTokens,
+            _ => StopReason::EndTurn,
+        })
     };
     Ok(Response {
         id: str_field(body, "id"),
@@ -859,13 +862,15 @@ impl ResponsesSse {
             }
             StreamEvent::ToolStart { index, id, name } => {
                 while self.tools.len() <= index {
-                    self.tools.push((new_id("call_"), String::new(), String::new()));
+                    self.tools
+                        .push((new_id("call_"), String::new(), String::new()));
                 }
                 self.tools[index] = (id, name, String::new());
             }
             StreamEvent::ToolArgs { index, delta } => {
                 while self.tools.len() <= index {
-                    self.tools.push((new_id("call_"), String::new(), String::new()));
+                    self.tools
+                        .push((new_id("call_"), String::new(), String::new()));
                 }
                 self.tools[index].2.push_str(&delta);
             }
@@ -981,7 +986,8 @@ impl ResponsesSse {
             output.push(v);
         }
         let mut stop = self.stop.unwrap_or(StopReason::EndTurn);
-        if !output.is_empty() && output.iter().any(|v| v["type"] == "function_call")
+        if !output.is_empty()
+            && output.iter().any(|v| v["type"] == "function_call")
             && stop == StopReason::EndTurn
         {
             stop = StopReason::ToolUse;
@@ -1008,5 +1014,17 @@ impl ResponsesSse {
             json!({"response": response}),
             &mut self.seq,
         );
+    }
+}
+
+impl Default for ResponsesStreamParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for ResponsesSse {
+    fn default() -> Self {
+        Self::new()
     }
 }

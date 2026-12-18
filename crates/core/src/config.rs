@@ -231,7 +231,7 @@ fn openai_root(base: &str) -> String {
     let base = base.strip_suffix("/anthropic").unwrap_or(base);
     let base = base.trim_end_matches('/');
     if base.ends_with("/v1") {
-        base[..base.len() - 3].to_string()
+        base.strip_suffix("/v1").unwrap_or(base).to_string()
     } else {
         base.to_string()
     }
@@ -307,7 +307,8 @@ pub fn load_or_init(home: &Path) -> Result<Config> {
     let path = config_path(home);
     if path.exists() {
         let text = std::fs::read_to_string(&path)?;
-        let mut cfg: Config = toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+        let mut cfg: Config =
+            toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
         let mut dirty = false;
         if cfg.server.token.is_empty() {
             cfg.server.token = random_token();

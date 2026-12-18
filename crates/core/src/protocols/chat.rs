@@ -3,10 +3,7 @@ use crate::ir::*;
 use serde_json::{json, Map, Value};
 
 fn str_field(v: &Value, key: &str) -> String {
-    v.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
 fn parse_content_parts(v: Option<&Value>, req_warn: &mut Vec<String>) -> Vec<Content> {
@@ -61,10 +58,7 @@ fn parse_content_parts(v: Option<&Value>, req_warn: &mut Vec<String>) -> Vec<Con
                         }
                     }
                     "input_file" => {
-                        let data = it
-                            .get("file_data")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
+                        let data = it.get("file_data").and_then(Value::as_str).unwrap_or("");
                         let name = it.get("filename").and_then(Value::as_str).map(String::from);
                         if let ImageSource::Base64 { media_type, data } = parse_data_url(data) {
                             out.push(Content::Document {
@@ -208,7 +202,9 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
             "tool" => {
                 let text: Vec<Content> = match m.get("content") {
                     Some(Value::String(s)) => vec![Content::Text(s.clone())],
-                    Some(Value::Array(a)) => parse_content_parts(Some(&Value::Array(a.clone())), &mut warnings),
+                    Some(Value::Array(a)) => {
+                        parse_content_parts(Some(&Value::Array(a.clone())), &mut warnings)
+                    }
                     _ => Vec::new(),
                 };
                 let tr = Content::ToolResult {
@@ -245,7 +241,12 @@ pub fn parse_request(body: &Value) -> Result<Request, String> {
         }
     }
 
-    for t in body.get("tools").and_then(Value::as_array).into_iter().flatten() {
+    for t in body
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let f = t.get("function").cloned().unwrap_or(Value::Null);
         let name = f
             .get("name")
@@ -320,9 +321,13 @@ pub fn render_request(req: &Request) -> Value {
                         Content::Text(t) => parts.push(json!({"type":"text","text":t})),
                         Content::Image(src) => {
                             has_image = true;
-                            parts.push(json!({"type":"image_url","image_url":{"url": data_url(src)}}));
+                            parts.push(
+                                json!({"type":"image_url","image_url":{"url": data_url(src)}}),
+                            );
                         }
-                        Content::Document { media_type, data, .. } => {
+                        Content::Document {
+                            media_type, data, ..
+                        } => {
                             // non-image docs are sent as text notice; images readable by vision path
                             if media_type.starts_with("image/") {
                                 has_image = true;
@@ -335,7 +340,9 @@ pub fn render_request(req: &Request) -> Value {
                     }
                 }
                 if !parts.is_empty() {
-                    messages.push(json!({"role":"user","content": take_parts(&mut parts, &mut has_image)}));
+                    messages.push(
+                        json!({"role":"user","content": take_parts(&mut parts, &mut has_image)}),
+                    );
                 }
             }
             Role::Assistant => {
@@ -363,7 +370,11 @@ pub fn render_request(req: &Request) -> Value {
                 } else {
                     msg.insert(
                         "content".into(),
-                        if text.is_empty() { Value::Null } else { json!(text) },
+                        if text.is_empty() {
+                            Value::Null
+                        } else {
+                            json!(text)
+                        },
                     );
                     msg.insert("tool_calls".into(), Value::Array(tool_calls));
                 }
@@ -536,7 +547,14 @@ pub fn render_response(resp: &Response) -> Value {
     }
     let mut msg = Map::new();
     msg.insert("role".into(), json!("assistant"));
-    msg.insert("content".into(), if text.is_empty() && !tool_calls.is_empty() { Value::Null } else { json!(text) });
+    msg.insert(
+        "content".into(),
+        if text.is_empty() && !tool_calls.is_empty() {
+            Value::Null
+        } else {
+            json!(text)
+        },
+    );
     if !tool_calls.is_empty() {
         msg.insert("tool_calls".into(), Value::Array(tool_calls));
     }
@@ -679,7 +697,11 @@ impl ChatStreamParser {
             if let Some(tcs) = delta.get("tool_calls").and_then(Value::as_array) {
                 for tc in tcs {
                     let index = tc.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                    let id = tc.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                    let id = tc
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     let name = tc
                         .pointer("/function/name")
                         .and_then(Value::as_str)
@@ -702,8 +724,7 @@ impl ChatStreamParser {
                     } else if !id.is_empty() && self.tool_ids[index].is_empty() {
                         self.tool_ids[index] = id.clone();
                     }
-                    if let Some(args) = tc.pointer("/function/arguments").and_then(Value::as_str)
-                    {
+                    if let Some(args) = tc.pointer("/function/arguments").and_then(Value::as_str) {
                         if !args.is_empty() {
                             out.push(StreamEvent::ToolArgs {
                                 index,
@@ -862,5 +883,17 @@ impl ChatSse {
         });
         out.push_str(&format!("data: {usage}\n\n"));
         out.push_str("data: [DONE]\n\n");
+    }
+}
+
+impl Default for ChatStreamParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for ChatSse {
+    fn default() -> Self {
+        Self::new()
     }
 }

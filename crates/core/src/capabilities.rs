@@ -239,9 +239,8 @@ pub fn family_baseline(model: &str) -> EffortBaseline {
         || has("claude-opus")
         || has("claude-sonnet")
         || has("claude-haiku")
+        || has("k3.1")
     {
-        (all.clone(), Level::XHigh)
-    } else if has("kimi") && has("k3.1") || has("k3.1") {
         (all.clone(), Level::XHigh)
     } else if has("kimi") || has("moonshot") {
         (
@@ -249,7 +248,10 @@ pub fn family_baseline(model: &str) -> EffortBaseline {
             Level::High,
         )
     } else if has("deepseek-v4.1-flash") {
-        (vec![Level::Off, Level::Low, Level::High, Level::Max], Level::High)
+        (
+            vec![Level::Off, Level::Low, Level::High, Level::Max],
+            Level::High,
+        )
     } else if has("deepseek") {
         (
             vec![Level::Off, Level::Low, Level::Medium, Level::High],
@@ -261,10 +263,7 @@ pub fn family_baseline(model: &str) -> EffortBaseline {
             Level::High,
         )
     } else if has("qwen") {
-        (
-            vec![Level::Low, Level::Medium, Level::High],
-            Level::Medium,
-        )
+        (vec![Level::Low, Level::Medium, Level::High], Level::Medium)
     } else if has("glm-5") || has("glm-4.7") {
         (all.clone(), Level::High)
     } else if has("glm") {
@@ -274,7 +273,13 @@ pub fn family_baseline(model: &str) -> EffortBaseline {
         )
     } else if has("minimax-m4") {
         (
-            vec![Level::Low, Level::Medium, Level::High, Level::XHigh, Level::Max],
+            vec![
+                Level::Low,
+                Level::Medium,
+                Level::High,
+                Level::XHigh,
+                Level::Max,
+            ],
             Level::High,
         )
     } else if has("grok-4") {
@@ -283,10 +288,7 @@ pub fn family_baseline(model: &str) -> EffortBaseline {
             Level::High,
         )
     } else if has("gemini") {
-        (
-            vec![Level::Low, Level::Medium, Level::High],
-            Level::Medium,
-        )
+        (vec![Level::Low, Level::Medium, Level::High], Level::Medium)
     } else if has("gpt-6") || has("gpt-5") || has("o1") || has("o3") || has("o4") {
         (all.clone(), Level::Medium)
     } else {
@@ -304,10 +306,11 @@ pub fn family_baseline(model: &str) -> EffortBaseline {
 /// Assemble the effective profile for a model from the built-in baseline plus overrides.
 pub fn baseline_profile(model: &str) -> CapabilityProfile {
     let b = family_baseline(model);
-    let mut p = CapabilityProfile::default();
-    p.levels = Some(Field::new(b.levels, Source::Catalog, 0.5));
-    p.default_level = Some(Field::new(b.default_level, Source::Catalog, 0.5));
-    p
+    CapabilityProfile {
+        levels: Some(Field::new(b.levels, Source::Catalog, 0.5)),
+        default_level: Some(Field::new(b.default_level, Source::Catalog, 0.5)),
+        ..Default::default()
+    }
 }
 
 impl CapabilityProfile {
@@ -360,8 +363,12 @@ mod tests {
     #[test]
     fn baseline_rules() {
         assert_eq!(family_baseline("qwen3.8-flash").default_level, Level::High);
-        assert!(family_baseline("qwen3.8-flash").levels.contains(&Level::High));
-        assert!(!family_baseline("MiniMax/MiniMax-M4").levels.contains(&Level::Off));
+        assert!(family_baseline("qwen3.8-flash")
+            .levels
+            .contains(&Level::High));
+        assert!(!family_baseline("MiniMax/MiniMax-M4")
+            .levels
+            .contains(&Level::Off));
         assert_eq!(family_baseline("gpt-6-luna").default_level, Level::Medium);
     }
 }

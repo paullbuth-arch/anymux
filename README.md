@@ -114,6 +114,12 @@ cargo test --offline                          # 核心转换/规范化/SSE 单�
 node tests/mock_upstream.mjs 4010             # 协议受限的模拟上游
 ```
 
+## 发布
+
+- CI（`.github/workflows/ci.yml`）：Windows / Linux / macOS 三平台执行前端构建、`cargo fmt --check`、`clippy -D warnings`、测试、release 构建
+- 发布（`.github/workflows/release.yml`）：推送 `v*` tag 后自动构建三平台二进制（`x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-msvc`），打包为 `tar.gz` / `zip` 并上传到 GitHub Release
+- 本机快速打包：`pwsh -NoProfile -File scripts/release.ps1`（产物在 `dist/`）
+
 ## 许可
 
 MIT OR Apache-2.0

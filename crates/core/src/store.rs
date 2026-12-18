@@ -122,10 +122,15 @@ impl ManualOverride {
         if let Some(v) = self.tools {
             p.tools = Some(Field::new(v, Source::Manual, 1.0));
         }
-        p.behaves_as = self.behaves_as.clone().map(|v| Field::new(v, Source::Manual, 1.0));
+        p.behaves_as = self
+            .behaves_as
+            .clone()
+            .map(|v| Field::new(v, Source::Manual, 1.0));
         p
     }
 }
+
+pub type LearningRow = (String, String, String, String, String);
 
 impl Store {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
@@ -234,7 +239,11 @@ impl Store {
         Ok(())
     }
 
-    pub fn replace_probe_results(&self, provider_id: &str, recs: &[ModelRec]) -> anyhow::Result<()> {
+    pub fn replace_probe_results(
+        &self,
+        provider_id: &str,
+        recs: &[ModelRec],
+    ) -> anyhow::Result<()> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         tx.execute(
@@ -289,7 +298,9 @@ impl Store {
     }
 
     // ---- capability profiles ----
-    pub fn load_capabilities(&self) -> anyhow::Result<std::collections::HashMap<String, CapabilityProfile>> {
+    pub fn load_capabilities(
+        &self,
+    ) -> anyhow::Result<std::collections::HashMap<String, CapabilityProfile>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare("SELECT model_id, profile FROM capabilities")?;
         let rows = stmt.query_map([], |row| {
@@ -305,7 +316,11 @@ impl Store {
         Ok(out)
     }
 
-    pub fn save_capability(&self, model_id: &str, profile: &CapabilityProfile) -> anyhow::Result<()> {
+    pub fn save_capability(
+        &self,
+        model_id: &str,
+        profile: &CapabilityProfile,
+    ) -> anyhow::Result<()> {
         let conn = self.conn.lock().unwrap();
         let json = serde_json::to_string(profile)?;
         conn.execute(
@@ -318,11 +333,16 @@ impl Store {
 
     pub fn delete_capability(&self, model_id: &str) -> anyhow::Result<()> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM capabilities WHERE model_id=?1", params![model_id])?;
+        conn.execute(
+            "DELETE FROM capabilities WHERE model_id=?1",
+            params![model_id],
+        )?;
         Ok(())
     }
 
-    pub fn load_overrides(&self) -> anyhow::Result<std::collections::HashMap<String, ManualOverride>> {
+    pub fn load_overrides(
+        &self,
+    ) -> anyhow::Result<std::collections::HashMap<String, ManualOverride>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare("SELECT model_id, data FROM manual_overrides")?;
         let rows = stmt.query_map([], |row| {
@@ -375,7 +395,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn load_learnings(&self) -> anyhow::Result<Vec<(String, String, String, String, String)>> {
+    pub fn load_learnings(&self) -> anyhow::Result<Vec<LearningRow>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT model_id, kind, value, detail, at FROM learned_capabilities ORDER BY at DESC",
@@ -560,8 +580,12 @@ impl Store {
 
     pub fn get_setting(&self, key: &str) -> Option<String> {
         let conn = self.conn.lock().ok()?;
-        conn.query_row("SELECT value FROM settings WHERE key=?1", params![key], |r| r.get(0))
-            .ok()
+        conn.query_row(
+            "SELECT value FROM settings WHERE key=?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .ok()
     }
 }
 
@@ -678,10 +702,13 @@ pub fn resolve_model(
             continue;
         }
         let listed = p.models.iter().any(|m| m == name)
-            || name.strip_prefix(&p.prefix()).map(|m| {
-                let m = m.trim_start_matches(['a', 'c', 'r']);
-                p.models.iter().any(|x| x == m.trim_start_matches('/'))
-            }).unwrap_or(false);
+            || name
+                .strip_prefix(&p.prefix())
+                .map(|m| {
+                    let m = m.trim_start_matches(['a', 'c', 'r']);
+                    p.models.iter().any(|x| x == m.trim_start_matches('/'))
+                })
+                .unwrap_or(false);
         if listed || p.models.iter().any(|m| name.ends_with(&format!("/{m}"))) {
             let upstream = p
                 .models
@@ -715,6 +742,7 @@ pub fn resolve_model(
     Err(format!("unknown model: {name}"))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn log_from_parts(
     ts: String,
     path: String,
@@ -728,7 +756,11 @@ pub fn log_from_parts(
 ) -> RequestLog {
     let generation_start = ttft_ms.or(ttfb_ms).unwrap_or(0);
     let generation_ms = ms.saturating_sub(generation_start);
-    let denom = if generation_ms > 300 { generation_ms } else { ms };
+    let denom = if generation_ms > 300 {
+        generation_ms
+    } else {
+        ms
+    };
     let tps = if usage.output_tokens > 0 && denom > 20 {
         Some((usage.output_tokens as f64 / (denom as f64 / 1000.0) * 10.0).round() / 10.0)
     } else {

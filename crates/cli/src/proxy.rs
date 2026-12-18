@@ -22,7 +22,10 @@ fn client_token(headers: &HeaderMap) -> String {
     }
     if let Some(v) = headers.get("authorization").and_then(|v| v.to_str().ok()) {
         let v = v.trim();
-        if let Some(rest) = v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")) {
+        if let Some(rest) = v
+            .strip_prefix("Bearer ")
+            .or_else(|| v.strip_prefix("bearer "))
+        {
             return rest.trim().to_string();
         }
     }
@@ -73,7 +76,15 @@ pub async fn handle_chat(
     uri: axum::http::Uri,
     body: Bytes,
 ) -> Response {
-    handle_proxy(app, method, headers, uri, body, Protocol::OpenaiChatCompletions).await
+    handle_proxy(
+        app,
+        method,
+        headers,
+        uri,
+        body,
+        Protocol::OpenaiChatCompletions,
+    )
+    .await
 }
 
 pub async fn handle_responses(
@@ -95,7 +106,11 @@ async fn handle_proxy(
     inbound: Protocol,
 ) -> Response {
     if !is_gateway_token_ok(&app, &headers) {
-        return error_response(Some(inbound), StatusCode::UNAUTHORIZED, "invalid or missing gateway token");
+        return error_response(
+            Some(inbound),
+            StatusCode::UNAUTHORIZED,
+            "invalid or missing gateway token",
+        );
     }
     let path = uri.path().to_string();
     let query = uri.query().unwrap_or("").to_string();
@@ -115,22 +130,42 @@ async fn handle_proxy(
     let ts = now_iso();
     let raw: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
-        Err(e) => return error_response(Some(inbound), StatusCode::BAD_REQUEST, &format!("invalid JSON body: {e}")),
+        Err(e) => {
+            return error_response(
+                Some(inbound),
+                StatusCode::BAD_REQUEST,
+                &format!("invalid JSON body: {e}"),
+            )
+        }
     };
-    let requested_model = raw.get("model").and_then(Value::as_str).unwrap_or("").to_string();
+    let requested_model = raw
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
 
     let cfg = app.config();
     let probes = app.probes_snapshot();
     let routes = anymux_core::store::build_routes(&cfg, &probes);
-    let (route, native_proto) = match anymux_core::store::resolve_model(&requested_model, &cfg, &routes, &probes) {
-        Ok(r) => r,
-        Err(e) => {
-            log_simple(&app, ts, &path, 404, started, Some(requested_model), None);
-            return error_response(Some(inbound), StatusCode::NOT_FOUND, &e);
-        }
-    };
-    let Some(provider) = cfg.providers.iter().find(|p| p.id == route.provider_id).cloned() else {
-        return error_response(Some(inbound), StatusCode::INTERNAL_SERVER_ERROR, "provider missing from config");
+    let (route, native_proto) =
+        match anymux_core::store::resolve_model(&requested_model, &cfg, &routes, &probes) {
+            Ok(r) => r,
+            Err(e) => {
+                log_simple(&app, ts, &path, 404, started, Some(requested_model), None);
+                return error_response(Some(inbound), StatusCode::NOT_FOUND, &e);
+            }
+        };
+    let Some(provider) = cfg
+        .providers
+        .iter()
+        .find(|p| p.id == route.provider_id)
+        .cloned()
+    else {
+        return error_response(
+            Some(inbound),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "provider missing from config",
+        );
     };
 
     let profile = app.profile_for(&route.model_id, &route.upstream_model);
@@ -191,7 +226,10 @@ async fn handle_proxy(
             }
         };
         warnings = report.warnings.clone();
-        effort_requested = report.effort_requested.or(before_effort).map(|l| l.as_str().to_string());
+        effort_requested = report
+            .effort_requested
+            .or(before_effort)
+            .map(|l| l.as_str().to_string());
         effort_applied = report.effort_applied.map(|l| l.as_str().to_string());
         let rendered = tr::render_request(outbound, &req);
         let stream = req.stream;
@@ -253,7 +291,8 @@ async fn handle_proxy(
 
     if !(200..300).contains(&up_status) {
         let text = up.text().await.unwrap_or_default();
-        let learned = app.learn_from_error(&route.model_id, &route.upstream_model, up_status, &text);
+        let learned =
+            app.learn_from_error(&route.model_id, &route.upstream_model, up_status, &text);
         let translated = tr::translate_error(up_status, &text);
         log.status = up_status;
         log.ms = started.elapsed().as_millis() as u64;
@@ -282,7 +321,11 @@ async fn handle_proxy(
                 log.ms = started.elapsed().as_millis() as u64;
                 log.error = Some(e.to_string());
                 app.store.insert_request(&log);
-                return error_response(Some(inbound), StatusCode::BAD_GATEWAY, "failed reading upstream response");
+                return error_response(
+                    Some(inbound),
+                    StatusCode::BAD_GATEWAY,
+                    "failed reading upstream response",
+                );
             }
         };
         log.ms = started.elapsed().as_millis() as u64;
@@ -325,8 +368,10 @@ async fn handle_proxy(
         };
         app.store.insert_request(&log);
         let mut resp = Response::new(Body::from(out_body));
-        resp.headers_mut()
-            .insert("content-type", axum::http::HeaderValue::from_static("application/json"));
+        resp.headers_mut().insert(
+            "content-type",
+            axum::http::HeaderValue::from_static("application/json"),
+        );
         return resp;
     }
 
@@ -358,13 +403,17 @@ async fn handle_proxy(
                             let line: String = pending.drain(..=pos).collect();
                             for ev in parser.push_line(line.trim_end_matches(['\r', '\n'])) {
                                 match ev {
-                                    StreamEvent::TextDelta(_) | StreamEvent::ThinkingDelta(_) | StreamEvent::ToolArgs { .. } => {
+                                    StreamEvent::TextDelta(_)
+                                    | StreamEvent::ThinkingDelta(_)
+                                    | StreamEvent::ToolArgs { .. } => {
                                         if ttft.is_none() {
                                             ttft = Some(now);
                                         }
                                     }
                                     StreamEvent::Usage(u) => usage.merge_max(&u),
-                                    StreamEvent::Start { usage: Some(u), .. } => usage.merge_max(&u),
+                                    StreamEvent::Start { usage: Some(u), .. } => {
+                                        usage.merge_max(&u)
+                                    }
                                     _ => {}
                                 }
                             }
@@ -396,7 +445,9 @@ async fn handle_proxy(
                 .saturating_sub(log.ttft_ms.or(log.ttfb_ms).unwrap_or(0));
             let denom = if denom > 300 { denom } else { log.ms };
             if usage.output_tokens > 0 && denom > 20 {
-                log.tokens_per_sec = Some(((usage.output_tokens as f64 / (denom as f64 / 1000.0)) * 10.0).round() / 10.0);
+                log.tokens_per_sec = Some(
+                    ((usage.output_tokens as f64 / (denom as f64 / 1000.0)) * 10.0).round() / 10.0,
+                );
             }
             app_for_stream.store.insert_request(&log);
         });
@@ -408,7 +459,10 @@ async fn handle_proxy(
             "content-type",
             axum::http::HeaderValue::from_static("text/event-stream"),
         );
-        resp.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-cache"));
+        resp.headers_mut().insert(
+            "cache-control",
+            axum::http::HeaderValue::from_static("no-cache"),
+        );
         return resp;
     }
 
@@ -426,13 +480,16 @@ async fn handle_proxy(
         let mut model_name = String::new();
         let mut buf = String::new();
         let handle = |ev: StreamEvent,
-                          writer: &mut tr::SseWriter,
-                          buf: &mut String,
-                          ttft: &mut Option<u64>,
-                          usage: &mut Usage,
-                          model_name: &mut String| {
+                      writer: &mut tr::SseWriter,
+                      buf: &mut String,
+                      ttft: &mut Option<u64>,
+                      usage: &mut Usage,
+                      model_name: &mut String| {
             match &ev {
-                StreamEvent::TextDelta(_) | StreamEvent::ThinkingDelta(_) | StreamEvent::ToolArgs { .. } | StreamEvent::ToolStart { .. } => {
+                StreamEvent::TextDelta(_)
+                | StreamEvent::ThinkingDelta(_)
+                | StreamEvent::ToolArgs { .. }
+                | StreamEvent::ToolStart { .. } => {
                     if ttft.is_none() {
                         *ttft = Some(started_for_stream.elapsed().as_millis() as u64);
                     }
@@ -459,12 +516,22 @@ async fn handle_proxy(
                         let line: String = pending.drain(..=pos).collect();
                         let line = line.trim_end_matches(['\r', '\n']);
                         for ev in parser.push_line(line) {
-                            handle(ev, &mut writer, &mut buf, &mut ttft, &mut usage, &mut model_name);
+                            handle(
+                                ev,
+                                &mut writer,
+                                &mut buf,
+                                &mut ttft,
+                                &mut usage,
+                                &mut model_name,
+                            );
                         }
-                        if !buf.is_empty() {
-                            if tx.send(Ok(Bytes::from(std::mem::take(&mut buf)))).await.is_err() {
-                                break;
-                            }
+                        if !buf.is_empty()
+                            && tx
+                                .send(Ok(Bytes::from(std::mem::take(&mut buf))))
+                                .await
+                                .is_err()
+                        {
+                            break;
                         }
                     }
                 }
@@ -475,7 +542,14 @@ async fn handle_proxy(
             }
         }
         for ev in parser.finish() {
-            handle(ev, &mut writer, &mut buf, &mut ttft, &mut usage, &mut model_name);
+            handle(
+                ev,
+                &mut writer,
+                &mut buf,
+                &mut ttft,
+                &mut usage,
+                &mut model_name,
+            );
         }
         writer.finish(&mut buf);
         if !buf.is_empty() {
@@ -488,10 +562,14 @@ async fn handle_proxy(
         log.output_tokens = usage.output_tokens;
         log.cache_read_tokens = usage.cache_read_tokens;
         log.cache_creation_tokens = usage.cache_creation_tokens;
-        let denom = log.ms.saturating_sub(log.ttft_ms.or(log.ttfb_ms).unwrap_or(0));
+        let denom = log
+            .ms
+            .saturating_sub(log.ttft_ms.or(log.ttfb_ms).unwrap_or(0));
         let denom = if denom > 300 { denom } else { log.ms };
         if usage.output_tokens > 0 && denom > 20 {
-            log.tokens_per_sec = Some(((usage.output_tokens as f64 / (denom as f64 / 1000.0)) * 10.0).round() / 10.0);
+            log.tokens_per_sec = Some(
+                ((usage.output_tokens as f64 / (denom as f64 / 1000.0)) * 10.0).round() / 10.0,
+            );
         }
         app_for_stream.store.insert_request(&log);
     });
@@ -503,7 +581,10 @@ async fn handle_proxy(
         "content-type",
         axum::http::HeaderValue::from_static("text/event-stream"),
     );
-    resp.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-cache"));
+    resp.headers_mut().insert(
+        "cache-control",
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
     resp
 }
 
@@ -511,30 +592,58 @@ fn fill_usage_from_json(log: &mut RequestLog, v: &Value, inbound: Protocol) {
     match inbound {
         Protocol::AnthropicMessages => {
             if let Some(u) = v.get("usage") {
-                log.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.cache_read_tokens = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.cache_creation_tokens = u.get("cache_creation_input_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.input_tokens =
+                    u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.output_tokens =
+                    u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.cache_read_tokens = u
+                    .get("cache_read_input_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
+                log.cache_creation_tokens = u
+                    .get("cache_creation_input_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
             }
         }
         Protocol::OpenaiChatCompletions => {
             if let Some(u) = v.get("usage") {
-                log.input_tokens = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.output_tokens = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.cache_read_tokens = u.pointer("/prompt_tokens_details/cached_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.input_tokens =
+                    u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.output_tokens = u
+                    .get("completion_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
+                log.cache_read_tokens = u
+                    .pointer("/prompt_tokens_details/cached_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
             }
         }
         Protocol::OpenaiResponses => {
             if let Some(u) = v.get("usage") {
-                log.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
-                log.cache_read_tokens = u.pointer("/input_tokens_details/cached_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.input_tokens =
+                    u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.output_tokens =
+                    u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0) as u32;
+                log.cache_read_tokens = u
+                    .pointer("/input_tokens_details/cached_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
             }
         }
     }
 }
 
-fn log_simple(app: &AppState, ts: String, path: &str, status: u16, started: Instant, model: Option<String>, error: Option<String>) {
+fn log_simple(
+    app: &AppState,
+    ts: String,
+    path: &str,
+    status: u16,
+    started: Instant,
+    model: Option<String>,
+    error: Option<String>,
+) {
     app.store.insert_request(&RequestLog {
         ts,
         path: path.to_string(),

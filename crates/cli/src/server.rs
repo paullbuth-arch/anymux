@@ -106,9 +106,18 @@ pub fn router(app: Arc<AppState>) -> Router {
         .route("/ui/api/models", get(ui::api_models))
         .route("/ui/api/model/profile", get(ui::api_model_profile))
         .route("/ui/api/model/override", post(ui::api_model_override))
-        .route("/ui/api/model/probe-options", post(ui::api_model_probe_options))
-        .route("/ui/api/providers", get(ui::api_providers).post(ui::api_provider_upsert))
-        .route("/ui/api/providers/{id}", axum::routing::delete(ui::api_provider_delete))
+        .route(
+            "/ui/api/model/probe-options",
+            post(ui::api_model_probe_options),
+        )
+        .route(
+            "/ui/api/providers",
+            get(ui::api_providers).post(ui::api_provider_upsert),
+        )
+        .route(
+            "/ui/api/providers/{id}",
+            axum::routing::delete(ui::api_provider_delete),
+        )
         .route("/ui/api/probe", post(ui::api_probe))
         .route("/ui/api/logs", get(ui::api_logs))
         .route("/ui/api/stats", get(ui::api_stats))
@@ -126,7 +135,9 @@ async fn health() -> axum::Json<Value> {
     axum::Json(json!({"ok": true, "service": "anymux", "ts": anymux_core::capabilities::now_iso()}))
 }
 
-async fn list_models(axum::extract::State(app): axum::extract::State<Arc<AppState>>) -> axum::Json<Value> {
+async fn list_models(
+    axum::extract::State(app): axum::extract::State<Arc<AppState>>,
+) -> axum::Json<Value> {
     let routes = app.routes();
     let manual = app.manual_snapshot();
     let mut data = Vec::new();
@@ -155,7 +166,8 @@ async fn list_models(axum::extract::State(app): axum::extract::State<Arc<AppStat
             item["supports_vision"] = json!(v);
         }
         if let Some(lv) = profile.supported_levels() {
-            item["supported_reasoning_levels"] = json!(lv.iter().map(|l| l.as_str()).collect::<Vec<_>>());
+            item["supported_reasoning_levels"] =
+                json!(lv.iter().map(|l| l.as_str()).collect::<Vec<_>>());
         }
         data.push(item);
     }
@@ -169,9 +181,9 @@ pub async fn run_blocking(app: Arc<AppState>, port: Option<u16>, no_open: bool) 
     let addr: SocketAddr = format!("{host}:{port}")
         .parse()
         .with_context(|| format!("invalid listen address {host}:{port}"))?;
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("bind {addr} failed (is another anymux or service already on this port?)"))?;
+    let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| {
+        format!("bind {addr} failed (is another anymux or service already on this port?)")
+    })?;
     let actual = listener.local_addr()?;
     println!("anymux listening on http://{actual}");
     println!("console:  http://127.0.0.1:{}/ui", actual.port());
@@ -219,14 +231,19 @@ pub fn spawn_detached(home: &std::path::Path, port: Option<u16>, _no_open: bool)
     }
     let exe = std::env::current_exe()?;
     let log = home.join("anymux.log");
-    let out = std::fs::OpenOptions::new().create(true).append(true).open(&log)?;
+    let out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)?;
     let err = out.try_clone()?;
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--home").arg(home).arg("start").arg("--no-open");
     if let Some(p) = port {
         cmd.arg("--port").arg(p.to_string());
     }
-    cmd.stdin(std::process::Stdio::null()).stdout(out).stderr(err);
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(out)
+        .stderr(err);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -245,7 +262,11 @@ pub fn spawn_detached(home: &std::path::Path, port: Option<u16>, _no_open: bool)
         }
     }
     let child = cmd.spawn().context("spawn detached anymux")?;
-    println!("started anymux in background (pid {}), log: {}", child.id(), log.display());
+    println!(
+        "started anymux in background (pid {}), log: {}",
+        child.id(),
+        log.display()
+    );
     Ok(())
 }
 
@@ -328,10 +349,21 @@ pub fn status(app: &AppState) -> Result<()> {
     let routes = app.routes();
     println!("anymux {}", env!("CARGO_PKG_VERSION"));
     println!("running:  {}", if running { "yes" } else { "no" });
-    println!("endpoint: http://{}:{}", if cfg.server.host == "0.0.0.0" { "127.0.0.1" } else { &cfg.server.host }, cfg.server.port);
+    println!(
+        "endpoint: http://{}:{}",
+        if cfg.server.host == "0.0.0.0" {
+            "127.0.0.1"
+        } else {
+            &cfg.server.host
+        },
+        cfg.server.port
+    );
     println!("console:  http://127.0.0.1:{}/ui", cfg.server.port);
     println!("data dir: {}", app.home.display());
-    println!("providers: {}", cfg.providers.iter().filter(|p| p.enabled).count());
+    println!(
+        "providers: {}",
+        cfg.providers.iter().filter(|p| p.enabled).count()
+    );
     println!("models:   {} routed", routes.len());
     let _ = running;
     Ok(())
@@ -342,25 +374,97 @@ pub fn doctor(app: &AppState) -> Value {
     let routes = app.routes();
     let probes = app.probes_snapshot();
     let mut checks = Vec::new();
-    let push = |checks: &mut Vec<Value>, name: &str, ok: bool, detail: String, hint: Option<&str>| {
-        checks.push(json!({"name": name, "ok": ok, "detail": detail, "hint": hint}));
-    };
-    push(&mut checks, "config", std::fs::metadata(anymux_core::config::config_path(&app.home)).is_ok(), format!("{}", anymux_core::config::config_path(&app.home).display()), None);
-    push(&mut checks, "token", !cfg.server.token.is_empty(), if cfg.server.token.is_empty() { "missing".into() } else { format!("{}… ({} chars)", &cfg.server.token.chars().take(8).collect::<String>(), cfg.server.token.len()) }, None);
-    push(&mut checks, "providers", !cfg.providers.is_empty(), format!("{} configured, {} enabled", cfg.providers.len(), cfg.providers.iter().filter(|p| p.enabled).count()), Some("Add a provider in the console or config.toml"));
+    let push =
+        |checks: &mut Vec<Value>, name: &str, ok: bool, detail: String, hint: Option<&str>| {
+            checks.push(json!({"name": name, "ok": ok, "detail": detail, "hint": hint}));
+        };
+    push(
+        &mut checks,
+        "config",
+        std::fs::metadata(anymux_core::config::config_path(&app.home)).is_ok(),
+        format!("{}", anymux_core::config::config_path(&app.home).display()),
+        None,
+    );
+    push(
+        &mut checks,
+        "token",
+        !cfg.server.token.is_empty(),
+        if cfg.server.token.is_empty() {
+            "missing".into()
+        } else {
+            format!(
+                "{}… ({} chars)",
+                cfg.server.token.chars().take(8).collect::<String>(),
+                cfg.server.token.len()
+            )
+        },
+        None,
+    );
+    push(
+        &mut checks,
+        "providers",
+        !cfg.providers.is_empty(),
+        format!(
+            "{} configured, {} enabled",
+            cfg.providers.len(),
+            cfg.providers.iter().filter(|p| p.enabled).count()
+        ),
+        Some("Add a provider in the console or config.toml"),
+    );
     for p in &cfg.providers {
         let has_key = p.resolved_key().is_some();
-        push(&mut checks, &format!("provider:{} key", p.id), has_key, if has_key { "key resolved".into() } else { "no API key".into() }, Some("Set api_key (or env:VAR) for this provider"));
+        push(
+            &mut checks,
+            &format!("provider:{} key", p.id),
+            has_key,
+            if has_key {
+                "key resolved".into()
+            } else {
+                "no API key".into()
+            },
+            Some("Set api_key (or env:VAR) for this provider"),
+        );
     }
-    push(&mut checks, "probe", !probes.is_empty(), format!("{} probe records, {} routed models", probes.len(), routes.len()), Some("Run a probe to discover models"));
-    push(&mut checks, "database", app.store.count_requests() >= 0, format!("{} requests logged", app.store.count_requests()), None);
+    push(
+        &mut checks,
+        "probe",
+        !probes.is_empty(),
+        format!(
+            "{} probe records, {} routed models",
+            probes.len(),
+            routes.len()
+        ),
+        Some("Run a probe to discover models"),
+    );
+    push(
+        &mut checks,
+        "database",
+        app.store.count_requests() >= 0,
+        format!("{} requests logged", app.store.count_requests()),
+        None,
+    );
     let port = cfg.server.port;
     let listening = std::net::TcpStream::connect_timeout(
-        &format!("127.0.0.1:{port}").parse().unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], port))),
+        &format!("127.0.0.1:{port}")
+            .parse()
+            .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], port))),
         Duration::from_millis(300),
     )
     .is_ok();
-    push(&mut checks, "listener", listening, format!("127.0.0.1:{port} {}", if listening { "reachable" } else { "not listening (starting from this command is expected)" }), None);
+    push(
+        &mut checks,
+        "listener",
+        listening,
+        format!(
+            "127.0.0.1:{port} {}",
+            if listening {
+                "reachable"
+            } else {
+                "not listening (starting from this command is expected)"
+            }
+        ),
+        None,
+    );
     json!({"checks": checks, "generated_at": anymux_core::capabilities::now_iso()})
 }
 
@@ -372,8 +476,18 @@ pub fn autostart(home: &std::path::Path, action: &str) -> Result<()> {
             {
                 let out = std::process::Command::new("schtasks")
                     .args([
-                        "/Create", "/F", "/SC", "ONLOGON", "/TN", "anymux",
-                        "/TR", &format!("\"{}\" --home \"{}\" start --no-open", exe.display(), home.display()),
+                        "/Create",
+                        "/F",
+                        "/SC",
+                        "ONLOGON",
+                        "/TN",
+                        "anymux",
+                        "/TR",
+                        &format!(
+                            "\"{}\" --home \"{}\" start --no-open",
+                            exe.display(),
+                            home.display()
+                        ),
                     ])
                     .output()?;
                 if !out.status.success() {
@@ -383,14 +497,20 @@ pub fn autostart(home: &std::path::Path, action: &str) -> Result<()> {
             }
             #[cfg(target_os = "macos")]
             {
-                let plist = dirs::home_dir().unwrap().join("Library/LaunchAgents/com.anymux.app.plist");
-                let body = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+                let plist = dirs::home_dir()
+                    .unwrap()
+                    .join("Library/LaunchAgents/com.anymux.app.plist");
+                let body = format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>com.anymux.app</string>
 <key>ProgramArguments</key><array><string>{}</string><string>--home</string><string>{}</string><string>start</string><string>--no-open</string></array>
 <key>RunAtLoad</key><true/>
-</dict></plist>"#, exe.display(), home.display());
+</dict></plist>"#,
+                    exe.display(),
+                    home.display()
+                );
                 std::fs::write(&plist, body)?;
                 println!("wrote {}", plist.display());
             }
@@ -400,19 +520,28 @@ pub fn autostart(home: &std::path::Path, action: &str) -> Result<()> {
                 std::fs::create_dir_all(&dir)?;
                 let unit = format!("[Unit]\nDescription=anymux gateway\n[Service]\nExecStart={} --home {} start --no-open\n[Install]\nWantedBy=default.target\n", exe.display(), home.display());
                 std::fs::write(dir.join("anymux.service"), unit)?;
-                println!("wrote {}/anymux.service — run: systemctl --user enable --now anymux", dir.display());
+                println!(
+                    "wrote {}/anymux.service — run: systemctl --user enable --now anymux",
+                    dir.display()
+                );
             }
             Ok(())
         }
         "disable" => {
             #[cfg(target_os = "windows")]
             {
-                let _ = std::process::Command::new("schtasks").args(["/Delete", "/F", "/TN", "anymux"]).status();
+                let _ = std::process::Command::new("schtasks")
+                    .args(["/Delete", "/F", "/TN", "anymux"])
+                    .status();
                 println!("removed logon task 'anymux'");
             }
             #[cfg(target_os = "macos")]
             {
-                let _ = std::fs::remove_file(dirs::home_dir().unwrap().join("Library/LaunchAgents/com.anymux.app.plist"));
+                let _ = std::fs::remove_file(
+                    dirs::home_dir()
+                        .unwrap()
+                        .join("Library/LaunchAgents/com.anymux.app.plist"),
+                );
                 println!("removed launch agent");
             }
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -426,8 +555,17 @@ pub fn autostart(home: &std::path::Path, action: &str) -> Result<()> {
         "status" => {
             #[cfg(target_os = "windows")]
             {
-                let out = std::process::Command::new("schtasks").args(["/Query", "/TN", "anymux"]).output()?;
-                println!("{}", if out.status.success() { "enabled" } else { "not enabled" });
+                let out = std::process::Command::new("schtasks")
+                    .args(["/Query", "/TN", "anymux"])
+                    .output()?;
+                println!(
+                    "{}",
+                    if out.status.success() {
+                        "enabled"
+                    } else {
+                        "not enabled"
+                    }
+                );
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -463,14 +601,22 @@ pub async fn run_probe_blocking(
             continue;
         }
         eprintln!("[probe] {pid}: fetching /v1/models ...");
-        let live = match tokio::time::timeout(Duration::from_secs(20), client.fetch_models(provider)).await {
+        let live = match tokio::time::timeout(
+            Duration::from_secs(20),
+            client.fetch_models(provider),
+        )
+        .await
+        {
             Ok(v) => v,
             Err(_) => {
                 lines.push(format!("[warn] {pid}: /v1/models timed out after 20s"));
                 None
             }
         };
-        eprintln!("[probe] {pid}: live list = {}", live.as_ref().map(|v| v.len()).unwrap_or(0));
+        eprintln!(
+            "[probe] {pid}: live list = {}",
+            live.as_ref().map(|v| v.len()).unwrap_or(0)
+        );
         let mut models: Vec<(String, Option<u32>, Vec<String>)> = Vec::new();
         if let Some(list) = live {
             models = list;
@@ -485,7 +631,9 @@ pub async fn run_probe_blocking(
             }
         }
         if models.is_empty() {
-            lines.push(format!("[skip] {pid}: no models (provide a model list or a reachable /v1/models)"));
+            lines.push(format!(
+                "[skip] {pid}: no models (provide a model list or a reachable /v1/models)"
+            ));
             continue;
         }
         // Respect previously probed results when not forcing.
@@ -494,7 +642,11 @@ pub async fn run_probe_blocking(
             .filter(|r| r.provider_id == *pid)
             .cloned()
             .collect();
-        eprintln!("[probe] {pid}: {} models, {} cached records", models.len(), existing.len());
+        eprintln!(
+            "[probe] {pid}: {} models, {} cached records",
+            models.len(),
+            existing.len()
+        );
         let total_models = models.len();
         let semaphore = Arc::new(tokio::sync::Semaphore::new(8));
         let done_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -508,7 +660,10 @@ pub async fn run_probe_blocking(
                     !force
                         && p.ok
                         && chrono::DateTime::parse_from_rfc3339(&p.checked_at)
-                            .map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_hours() < 24)
+                            .map(|t| {
+                                (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_hours()
+                                    < 24
+                            })
                             .unwrap_or(false)
                 })
                 .unwrap_or(false);
@@ -537,13 +692,29 @@ pub async fn run_probe_blocking(
                 if probe_effort && rec.ok {
                     if let Some(proto) = rec.protocol.as_deref().and_then(anyymux_proto) {
                         let baseline = anymux_core::capabilities::family_baseline(&model);
-                        let (levels, default) = anymux_core::probe::probe_effort_levels(&client, &provider, &proto, &model, &baseline.levels).await;
+                        let (levels, default) = anymux_core::probe::probe_effort_levels(
+                            &client,
+                            &provider,
+                            &proto,
+                            &model,
+                            &baseline.levels,
+                        )
+                        .await;
                         if !levels.is_empty() {
                             if let Some(id) = &id {
                                 let mut profile = app.profile_for(id, &model);
-                                profile.levels = Some(anymux_core::capabilities::Field::new(levels, anymux_core::capabilities::Source::Probe, 0.85));
+                                profile.levels = Some(anymux_core::capabilities::Field::new(
+                                    levels,
+                                    anymux_core::capabilities::Source::Probe,
+                                    0.85,
+                                ));
                                 if let Some(d) = default {
-                                    profile.default_level = Some(anymux_core::capabilities::Field::new(d, anymux_core::capabilities::Source::Probe, 0.8));
+                                    profile.default_level =
+                                        Some(anymux_core::capabilities::Field::new(
+                                            d,
+                                            anymux_core::capabilities::Source::Probe,
+                                            0.8,
+                                        ));
                                 }
                                 let _ = app.set_capability(id, &profile);
                             }
@@ -552,17 +723,36 @@ pub async fn run_probe_blocking(
                 }
                 if probe_caps && rec.ok {
                     if let Some(proto) = rec.protocol.as_deref().and_then(anyymux_proto) {
-                        let caps = anymux_core::probe::probe_capabilities(&client, &provider, &proto, &model).await;
+                        let caps = anymux_core::probe::probe_capabilities(
+                            &client, &provider, &proto, &model,
+                        )
+                        .await;
                         if let Some(id) = &id {
                             let mut profile = app.profile_for(id, &model);
                             if let Some(ok) = caps.pointer("/vision/ok").and_then(Value::as_bool) {
-                                profile.vision = Some(anymux_core::capabilities::Field::new(ok, anymux_core::capabilities::Source::Probe, 0.8));
+                                profile.vision = Some(anymux_core::capabilities::Field::new(
+                                    ok,
+                                    anymux_core::capabilities::Source::Probe,
+                                    0.8,
+                                ));
                             }
-                            if let Some(ok) = caps.pointer("/json_object/ok").and_then(Value::as_bool) {
-                                profile.json_object = Some(anymux_core::capabilities::Field::new(ok, anymux_core::capabilities::Source::Probe, 0.8));
+                            if let Some(ok) =
+                                caps.pointer("/json_object/ok").and_then(Value::as_bool)
+                            {
+                                profile.json_object = Some(anymux_core::capabilities::Field::new(
+                                    ok,
+                                    anymux_core::capabilities::Source::Probe,
+                                    0.8,
+                                ));
                             }
-                            if let Some(ok) = caps.pointer("/json_schema/ok").and_then(Value::as_bool) {
-                                profile.json_schema = Some(anymux_core::capabilities::Field::new(ok, anymux_core::capabilities::Source::Probe, 0.8));
+                            if let Some(ok) =
+                                caps.pointer("/json_schema/ok").and_then(Value::as_bool)
+                            {
+                                profile.json_schema = Some(anymux_core::capabilities::Field::new(
+                                    ok,
+                                    anymux_core::capabilities::Source::Probe,
+                                    0.8,
+                                ));
                             }
                             let _ = app.set_capability(id, &profile);
                         }
@@ -572,11 +762,26 @@ pub async fn run_probe_blocking(
                 if rec.ok {
                     ok_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
-                update_job(d, total_models, ok_count.load(std::sync::atomic::Ordering::SeqCst), d.saturating_sub(ok_count.load(std::sync::atomic::Ordering::SeqCst)));
+                update_job(
+                    d,
+                    total_models,
+                    ok_count.load(std::sync::atomic::Ordering::SeqCst),
+                    d.saturating_sub(ok_count.load(std::sync::atomic::Ordering::SeqCst)),
+                );
                 let line = if rec.ok {
-                    format!("[ok]   {}/{model} -> {} ({}ms)", pid_owned, rec.protocol.clone().unwrap_or_default(), rec.latency_ms)
+                    format!(
+                        "[ok]   {}/{model} -> {} ({}ms)",
+                        pid_owned,
+                        rec.protocol.clone().unwrap_or_default(),
+                        rec.latency_ms
+                    )
                 } else {
-                    format!("[fail] {}/{} -> {}", pid_owned, model, rec.error.clone().unwrap_or_default())
+                    format!(
+                        "[fail] {}/{} -> {}",
+                        pid_owned,
+                        model,
+                        rec.error.clone().unwrap_or_default()
+                    )
                 };
                 (rec, line)
             }));
@@ -598,7 +803,10 @@ pub async fn run_probe_blocking(
     // Refresh stored upstream hinted ctx for routes without probe ctx
     let ok = app.probes_snapshot().iter().filter(|r| r.ok).count();
     let total = app.probes_snapshot().len();
-    Ok(format!("{}\nprobe finished: {ok} ok / {total} total", lines.join("\n")))
+    Ok(format!(
+        "{}\nprobe finished: {ok} ok / {total} total",
+        lines.join("\n")
+    ))
 }
 
 fn anyymux_proto(s: &str) -> Option<anymux_core::config::Protocol> {
@@ -633,7 +841,10 @@ pub fn model_rows(app: &AppState) -> Vec<Value> {
         let profile = app.profile_for(id, &r.upstream_model);
         let ov = manual.get(id);
         let provider = cfg.providers.iter().find(|p| p.id == r.provider_id);
-        let provider_name = provider.map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| r.provider_id.clone());
+        let provider_name = provider
+            .map(|p| p.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| r.provider_id.clone());
         let probed_tried = app
             .probes_snapshot()
             .into_iter()
