@@ -218,6 +218,19 @@ function ModelRowCells({ m }: { m: any }) {
 
 const ALL_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'];
 
+const CAP_GROUP: Record<string, [string, string]> = {
+  levels: ['思考', '思考等级支持范围'],
+  default_level: ['思考', '默认思考等级（未指定时自动注入）'],
+  context_window: ['上下文', '上下文窗口'],
+  max_output: ['上下文', '最大输出 tokens'],
+  vision: ['多模态', '图片输入'],
+  pdf: ['多模态', 'PDF 输入'],
+  json_schema: ['结构化输出', 'JSON Schema 严格模式'],
+  json_object: ['结构化输出', 'JSON Object 模式'],
+  tools: ['工具', '工具调用'],
+  behaves_as: ['其他', 'Claude Code behavesAs 映射'],
+};
+
 function sourceTag(source?: string) {
   if (!source) return null;
   const label: Record<string, string> = { catalog: '目录', probe: '实测', manual: '手动', learned: '学习', upstream: '上游' };
@@ -229,6 +242,25 @@ function fmtCapValue(v: any): string {
   if (typeof v === 'boolean') return v ? '支持' : '不支持';
   if (Array.isArray(v)) return v.join(' / ');
   return String(v);
+}
+
+function FieldRow({ label, effKey, k, value, eff, baseline, manual }: any) {
+  const f = eff[effKey];
+  const base = baseline?.[effKey];
+  const man = manual?.[effKey] !== undefined && manual?.[effKey] !== null;
+  return (
+    <>
+      <div className="k">{label}</div>
+      <div>
+        {value}
+        {sourceTag(f?.source)}
+        {f?.confidence !== undefined && <span className="faint" style={{ fontSize: 11 }}> · 置信 {Math.round(f.confidence * 100)}%</span>}
+        {f?.at && <span className="faint" style={{ fontSize: 11 }}> · {fmtTime(f.at)}</span>}
+        {man && <span className="chip amber" style={{ marginLeft: 6 }}>已手动覆盖</span>}
+        {!f && base && <span className="hint-text" style={{ marginLeft: 6 }}>未探测，沿用内置基线</span>}
+      </div>
+    </>
+  );
 }
 
 function ModelDrawer({ modelId, onClose, onChanged, push }: { modelId: string; onClose: () => void; onChanged: () => void; push: PushToast }) {
@@ -298,17 +330,24 @@ function ModelDrawer({ modelId, onClose, onChanged, push }: { modelId: string; o
     setForm({ ...form, levels: next.length ? next : null });
   };
 
-  const fields: [string, string, string][] = [
-    ['levels', '思考等级', fmtCapValue(eff.levels?.value)],
-    ['default_level', '默认思考等级', fmtCapValue(eff.default_level?.value)],
-    ['context_window', '上下文窗口', eff.context_window?.value ? `${fmtInt(eff.context_window.value)} (${fmtContext(eff.context_window.value)})` : '未知'],
-    ['max_output', '最大输出', eff.max_output?.value ? fmtInt(eff.max_output.value) : '未知'],
-    ['vision', '图片输入', fmtCapValue(eff.vision?.value)],
-    ['pdf', 'PDF 输入', fmtCapValue(eff.pdf?.value)],
-    ['json_schema', 'JSON Schema 结构化输出', fmtCapValue(eff.json_schema?.value)],
-    ['json_object', 'JSON Object 模式', fmtCapValue(eff.json_object?.value)],
-    ['tools', '工具调用', fmtCapValue(eff.tools?.value)],
+  const capRows: { key: string; label: string; value: string }[] = [
+    { key: 'levels', label: '思考等级', value: fmtCapValue(eff.levels?.value) },
+    { key: 'default_level', label: '默认思考等级', value: fmtCapValue(eff.default_level?.value) },
+    { key: 'context_window', label: '上下文窗口', value: eff.context_window?.value ? `${fmtInt(eff.context_window.value)} (${fmtContext(eff.context_window.value)})` : '未知' },
+    { key: 'max_output', label: '最大输出', value: eff.max_output?.value ? fmtInt(eff.max_output.value) : '未知' },
+    { key: 'vision', label: '图片输入', value: fmtCapValue(eff.vision?.value) },
+    { key: 'pdf', label: 'PDF 输入', value: fmtCapValue(eff.pdf?.value) },
+    { key: 'json_schema', label: 'JSON Schema 严格模式', value: fmtCapValue(eff.json_schema?.value) },
+    { key: 'json_object', label: 'JSON Object 模式', value: fmtCapValue(eff.json_object?.value) },
+    { key: 'tools', label: '工具调用', value: fmtCapValue(eff.tools?.value) },
   ];
+  const groups: Record<string, { key: string; label: string; value: string }[]> = {};
+  for (const r of capRows) {
+    const g = (CAP_GROUP[r.key] || ['其他', ''])[0];
+    (groups[g] ||= []).push(r);
+  }
+  const tried: any[] = data.tried || [];
+  const testedAt = data.probed_at || '';
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
@@ -319,15 +358,36 @@ function ModelDrawer({ modelId, onClose, onChanged, push }: { modelId: string; o
         </div>
         <div className="drawer-body">
           <div className="drawer-section">
-            <h3>生效能力档案</h3>
-            <div className="kv">
-              {fields.map(([k, label, val]) => (
-                <React.Fragment key={k}>
-                  <div className="k">{label}</div>
-                  <div>{val}{sourceTag(eff[k]?.source)}{eff[k]?.confidence !== undefined && <span className="faint" style={{ fontSize: 11 }}> · 置信 {Math.round(eff[k].confidence * 100)}%</span>}</div>
-                </React.Fragment>
-              ))}
-            </div>
+            <h3>原生协议探测（各协议一次真实小请求）</h3>
+            {tried.length === 0 ? <div className="hint-text">暂无探测记录（重新探测后可见每个协议的实测结果）</div> : (
+              <div className="checks">
+                {tried.map((t: any) => (
+                  <div key={t.protocol} className={`check-row ${t.ok ? 'ok' : 'bad'}`}>
+                    <span className="mark">{t.ok ? '✓' : '✕'}</span>
+                    <div><div className="name">{PROTOCOLS.find((p) => p.id === t.protocol)?.name || t.protocol} <span className="faint" style={{ fontWeight: 400 }}>HTTP {t.status} · {fmtMs(t.latency_ms)}</span></div>
+                      {!t.ok && t.error && <div className="detail">{t.error}</div>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="drawer-section">
+            <h3>生效能力档案（按能力分组 · 含来源）</h3>
+            {Object.entries(groups).map(([g, rows]) => (
+              <div key={g} style={{ marginBottom: 12 }}>
+                <div className="hint-text" style={{ fontWeight: 600, marginBottom: 4 }}>{g}</div>
+                <div className="kv">
+                  {rows.map((r) => (
+                    <FieldRow key={r.key} effKey={r.key} label={r.label} value={r.value} eff={eff} baseline={data.baseline} manual={data.manual} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            {eff.behaves_as?.value && (
+              <div className="kv"><div className="k">behavesAs</div><div className="mono">{eff.behaves_as.value}{sourceTag(eff.behaves_as.source)}</div></div>
+            )}
           </div>
 
           <div className="drawer-section">

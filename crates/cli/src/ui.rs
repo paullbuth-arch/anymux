@@ -167,6 +167,12 @@ pub async fn api_model_profile(State(app): State<Arc<AppState>>, Query(q): Query
     let manual = app.manual_snapshot().get(model_id).cloned();
     let stored = app.capabilities_snapshot().get(model_id).cloned();
     let baseline = anymux_core::capabilities::baseline_profile(&route.upstream_model);
+    let tried = app
+        .probes_snapshot()
+        .into_iter()
+        .find(|p| p.provider_id == route.provider_id && p.model == route.upstream_model)
+        .map(|p| p.tried)
+        .unwrap_or_default();
     let learnings: Vec<Value> = app
         .store
         .load_learnings()
@@ -181,6 +187,7 @@ pub async fn api_model_profile(State(app): State<Arc<AppState>>, Query(q): Query
         "provider_id": route.provider_id,
         "native_protocol": route.native_protocol.as_str(),
         "baseline": baseline,
+        "tried": tried,
         "stored": stored,
         "manual": manual,
         "effective": profile,
