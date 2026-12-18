@@ -1,0 +1,20 @@
+[package]
+name = "anymux-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+dirs.workspace = true
+tracing.workspace = true
+bytes.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "default-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }

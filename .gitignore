@@ -1,0 +1,7 @@
+/target
+/ui/node_modules
+/.test-home
+/check.bat
+/cltest.bat
+/.real-home
+/ui/dist
