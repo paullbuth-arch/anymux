@@ -632,6 +632,9 @@ pub fn build_routes(cfg: &Config, probes: &[ModelRec]) -> Vec<ModelRoute> {
         let prefix = p.prefix();
         let mut seen = std::collections::HashSet::new();
         for rec in probes.iter().filter(|r| r.provider_id == p.id && r.ok) {
+            if p.models_whitelist && !p.models.iter().any(|m| m == &rec.model) {
+                continue;
+            }
             let Some(proto) = rec.protocol.as_deref().and_then(Protocol::parse) else {
                 continue;
             };

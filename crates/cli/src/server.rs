@@ -114,6 +114,7 @@ pub fn router(app: Arc<AppState>) -> Router {
             "/ui/api/providers",
             get(ui::api_providers).post(ui::api_provider_upsert),
         )
+        .route("/ui/api/provider/discover", post(ui::api_provider_discover))
         .route(
             "/ui/api/providers/{id}",
             axum::routing::delete(ui::api_provider_delete),
@@ -620,14 +621,25 @@ pub async fn run_probe_blocking(
         let mut models: Vec<(String, Option<u32>, Vec<String>)> = Vec::new();
         if let Some(list) = live {
             models = list;
-            for m in &provider.models {
-                if !models.iter().any(|(n, _, _)| n == m) {
-                    models.push((m.clone(), None, vec![]));
+            if !provider.models_whitelist {
+                for m in &provider.models {
+                    if !models.iter().any(|(n, _, _)| n == m) {
+                        models.push((m.clone(), None, vec![]));
+                    }
                 }
             }
         } else if !provider.models.is_empty() {
             for m in &provider.models {
                 models.push((m.clone(), None, vec![]));
+            }
+        }
+        if provider.models_whitelist && !provider.models.is_empty() {
+            models.retain(|(n, _, _)| provider.models.iter().any(|m| m == n));
+            if models.is_empty() {
+                lines.push(format!(
+                    "[skip] {pid}: model whitelist hides every discovered model"
+                ));
+                continue;
             }
         }
         if models.is_empty() {

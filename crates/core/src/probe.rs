@@ -708,6 +708,7 @@ mod tests {
             chat_url: None,
             responses_url: None,
             models: vec![],
+            models_whitelist: false,
             protocol_order: vec!["openai_responses".into()],
             enabled: true,
             note: "".into(),

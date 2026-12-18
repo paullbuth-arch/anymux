@@ -108,6 +108,9 @@ pub struct ProviderConfig {
     pub responses_url: Option<String>,
     #[serde(default)]
     pub models: Vec<String>,
+    /// When true, `models` is an allow-list: only listed models are discovered/routed/probed.
+    #[serde(default)]
+    pub models_whitelist: bool,
     #[serde(default)]
     pub protocol_order: Vec<String>,
     #[serde(default = "default_true")]

@@ -361,6 +361,9 @@ pub struct ProviderBody {
     auth: Option<String>,
     #[serde(default)]
     models: Option<Vec<String>>,
+    /// true: only models in `models` are routed (unchecked models are hidden).
+    #[serde(default)]
+    models_whitelist: Option<bool>,
     #[serde(default)]
     protocol_order: Option<Vec<String>>,
     #[serde(default)]
@@ -371,16 +374,24 @@ pub struct ProviderBody {
 
 pub async fn api_providers(State(app): State<Arc<AppState>>) -> Response {
     let cfg = app.config();
+    let probes = app.probes_snapshot();
     let rows: Vec<Value> = cfg
         .providers
         .iter()
         .map(|p| {
+            let discovered: Vec<String> = probes
+                .iter()
+                .filter(|r| r.provider_id == p.id)
+                .map(|r| r.model.clone())
+                .collect();
             json!({
+                "discovered": discovered,
                 "id": p.id,
                 "name": p.name,
                 "base_url": p.base_url,
                 "prefix": p.prefix(),
                 "models": p.models,
+                "models_whitelist": p.models_whitelist,
                 "protocol_order": p.protocol_order,
                 "enabled": p.enabled,
                 "note": p.note,
@@ -464,6 +475,9 @@ pub async fn api_provider_upsert(
             if models_provided {
                 existing.models = models.clone();
             }
+            if let Some(w) = body.models_whitelist {
+                existing.models_whitelist = w;
+            }
             if protocol_order_provided {
                 existing.protocol_order = protocol_order.clone();
             }
@@ -486,6 +500,7 @@ pub async fn api_provider_upsert(
                 chat_url: None,
                 responses_url: None,
                 models: models.clone(),
+                models_whitelist: body.models_whitelist.unwrap_or(false),
                 protocol_order: protocol_order.clone(),
                 enabled: body.enabled.unwrap_or(true),
                 note: body.note.clone().unwrap_or_default(),
@@ -498,6 +513,83 @@ pub async fn api_provider_upsert(
             Json(json!({"ok": true, "id": id})).into_response()
         }
         Err(e) => server_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DiscoverBody {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    base_url: Option<String>,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    auth: Option<String>,
+}
+
+/// Fetch the model list from an upstream `/v1/models` without saving the provider.
+pub async fn api_provider_discover(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<DiscoverBody>,
+) -> Response {
+    if !authorized_ui(&app, &headers) {
+        return server_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let existing = body
+        .id
+        .as_deref()
+        .and_then(|id| app.config().providers.into_iter().find(|p| p.id == id));
+    let base_url = body
+        .base_url
+        .clone()
+        .or_else(|| existing.as_ref().map(|p| p.base_url.clone()))
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if base_url.is_empty() {
+        return server_error(StatusCode::BAD_REQUEST, "base_url is required");
+    }
+    let mut provider = existing.unwrap_or_else(|| ProviderConfig {
+        id: "discover".into(),
+        name: "discover".into(),
+        base_url: String::new(),
+        prefix: String::new(),
+        api_key: String::new(),
+        auth: "auto".into(),
+        headers: Default::default(),
+        anthropic_url: None,
+        chat_url: None,
+        responses_url: None,
+        models: Vec::new(),
+        models_whitelist: false,
+        protocol_order: Vec::new(),
+        enabled: true,
+        note: String::new(),
+    });
+    provider.base_url = base_url;
+    if let Some(k) = body.api_key.as_deref().filter(|s| !s.trim().is_empty()) {
+        provider.api_key = k.trim().to_string();
+    }
+    if let Some(a) = body.auth.as_deref().filter(|s| !s.trim().is_empty()) {
+        provider.auth = a.to_string();
+    }
+    let client = ProbeClient::new(Duration::from_secs(20));
+    let live = tokio::time::timeout(Duration::from_secs(20), client.fetch_models(&provider))
+        .await
+        .ok()
+        .flatten();
+    match live {
+        Some(list) => {
+            let models: Vec<Value> = list
+                .into_iter()
+                .map(|(name, ctx, hints)| json!({"id": name, "ctx": ctx, "hints": hints}))
+                .collect();
+            Json(json!({"ok": true, "live": true, "models": models})).into_response()
+        }
+        None => Json(json!({"ok": true, "live": false, "models": []})).into_response(),
     }
 }
 

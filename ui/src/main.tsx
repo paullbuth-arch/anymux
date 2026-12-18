@@ -568,7 +568,7 @@ const PROVIDER_TEMPLATES = [
   { id: 'custom', name: '自定义', base_url: '', prefix: '', protocol_order: [] },
 ];
 
-function ProviderModal({ editing, onClose, onSaved, push }: { editing: any | null; onClose: () => void; onSaved: () => void; push: PushToast }) {
+function ProviderModal({ editing, knownModels, onClose, onSaved, push }: { editing: any | null; knownModels: string[]; onClose: () => void; onSaved: () => void; push: PushToast }) {
   const isNew = !editing;
   const [form, setForm] = useState<any>({
     id: editing?.id || '',
@@ -576,16 +576,71 @@ function ProviderModal({ editing, onClose, onSaved, push }: { editing: any | nul
     base_url: editing?.base_url || '',
     prefix: editing?.prefix || '',
     api_key: '',
-    models: editing?.models?.length ? editing.models.join('\n') : '',
     protocol_order: editing?.protocol_order?.join(',') || '',
     note: editing?.note || '',
     auth: editing?.auth || 'auto',
   });
+  // Model selection: `selected` is the kept list, `whitelist` decides whether unlisted models are hidden.
+  const initialList: string[] = useMemo(() => {
+    const set = new Set<string>([...(editing?.models || []), ...knownModels]);
+    return Array.from(set).sort();
+  }, [editing, knownModels]);
+  const [allNames, setAllNames] = useState<string[]>(initialList);
+  const [selected, setSelected] = useState<Set<string>>(new Set(editing?.models || []));
+  const [whitelist, setWhitelist] = useState<boolean>(!!editing?.models_whitelist);
+  const [discovering, setDiscovering] = useState(false);
+  const [modelQuery, setModelQuery] = useState('');
+  const [manualInput, setManualInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [probeAfter, setProbeAfter] = useState(true);
   const keySet = !!editing?.has_key;
 
+  const discover = async (announce = true) => {
+    if (!form.base_url.trim()) { push('请先填写 Base URL', true); return; }
+    setDiscovering(true);
+    try {
+      const r = await post('/ui/api/provider/discover', {
+        id: editing?.id || undefined,
+        base_url: form.base_url,
+        api_key: form.api_key || undefined,
+        auth: form.auth || undefined,
+      });
+      const live: string[] = (r.models || []).map((x: any) => x.id);
+      if (live.length) {
+        setAllNames((prev) => Array.from(new Set([...prev, ...live])).sort());
+        // New model list: keep current selections, and auto-select everything when nothing chosen yet.
+        setSelected((prev) => {
+          if (prev.size === 0) return new Set(live);
+          return prev;
+        });
+        if (announce) push(`从上游获取到 ${live.length} 个模型`);
+      } else if (announce) {
+        push('上游 /v1/models 未返回模型（可手动添加）', true);
+      }
+    } catch (e: any) {
+      push(String(e.message || e), true);
+    } finally { setDiscovering(false); }
+  };
+
+  const toggle = (name: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name); else next.add(name);
+      return next;
+    });
+  };
+  const addManual = () => {
+    const names = manualInput.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+    if (!names.length) return;
+    setAllNames((prev) => Array.from(new Set([...prev, ...names])).sort());
+    setSelected((prev) => new Set([...prev, ...names]));
+    setWhitelist(true);
+    setManualInput('');
+  };
+
   const submit = async () => {
+    const list = Array.from(selected).sort();
+    if (effectiveWhitelist && list.length === 0) { push('已开启“只启用勾选的模型”，请至少勾选一个模型', true); return; }
     setBusy(true);
     try {
       const body: any = {
@@ -595,7 +650,8 @@ function ProviderModal({ editing, onClose, onSaved, push }: { editing: any | nul
         prefix: form.prefix || undefined,
         api_key: form.api_key || undefined,
         auth: form.auth,
-        models: form.models.split('\n').map((s: string) => s.trim()).filter(Boolean),
+        models: list,
+        models_whitelist: whitelist || (editing?.models_whitelist ?? false),
         protocol_order: form.protocol_order ? form.protocol_order.split(',').map((s: string) => s.trim()).filter(Boolean) : [],
         note: form.note,
       };
@@ -608,9 +664,14 @@ function ProviderModal({ editing, onClose, onSaved, push }: { editing: any | nul
     finally { setBusy(false); }
   };
 
+  const q = modelQuery.trim().toLowerCase();
+  const visible = q ? allNames.filter((n) => n.toLowerCase().includes(q)) : allNames;
+  const hiddenCount = allNames.length - selected.size;
+  const effectiveWhitelist = whitelist || (editing?.models_whitelist ?? false);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ width: 'min(760px, 100%)' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head"><h2>{isNew ? '添加上游' : `编辑上游 · ${editing.id}`}</h2><button className="btn small ghost" onClick={onClose}>关闭 ✕</button></div>
         <div className="modal-body">
           {isNew && (
@@ -632,10 +693,52 @@ function ProviderModal({ editing, onClose, onSaved, push }: { editing: any | nul
               <input className="input mono" placeholder="anthropic_messages,openai_chat_completions" value={form.protocol_order} onChange={(e) => setForm({ ...form, protocol_order: e.target.value })} />
             </label>
             <label className="field">备注<input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
-            <label className="field span-2">模型列表（可选，每行一个。留空则探测时从上游 /v1/models 自动拉取）
-              <textarea className="input" rows={3} value={form.models} onChange={(e) => setForm({ ...form, models: e.target.value })} />
-            </label>
           </div>
+
+          <div className="model-pick">
+            <div className="row wrap gap-6">
+              <strong style={{ fontSize: 13 }}>可用模型</strong>
+              <span className="hint-text">{allNames.length ? `已选 ${selected.size} / ${allNames.length}` : '尚未获取模型列表'}</span>
+              <span className="spacer" />
+              <button className="btn small" disabled={discovering || !form.base_url} onClick={() => discover()}>{discovering ? <><span className="spin" /> 获取中…</> : '⟳ 从上游获取模型'}</button>
+            </div>
+            <label className="row gap-6" style={{ fontSize: 12.5, color: 'var(--text-dim)' }}>
+              <input type="checkbox" checked={effectiveWhitelist}
+                onChange={(e) => setWhitelist(e.target.checked)} />
+              只启用勾选的模型（未勾选的不出现在模型矩阵，也不参与探测）
+            </label>
+            {allNames.length > 0 && (
+              <>
+                <div className="row gap-6">
+                  <input className="input" style={{ flex: 1 }} placeholder="搜索模型…" value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} />
+                  <button className="btn small" onClick={() => setSelected(new Set([...selected, ...visible]))}>全选</button>
+                  <button className="btn small" onClick={() => { const next = new Set(selected); visible.forEach((n) => next.delete(n)); setSelected(next); }}>取消全选</button>
+                </div>
+                <div className="model-pick-list">
+                  {visible.length === 0 && <div className="hint-text" style={{ padding: 10 }}>没有匹配的模型</div>}
+                  {visible.map((name) => (
+                    <label key={name} className="model-pick-row">
+                      <input type="checkbox" checked={selected.has(name)} onChange={() => toggle(name)} />
+                      <span className="mono grow">{name}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="row wrap gap-6">
+              <input className="input mono" style={{ flex: 1, minWidth: 220 }} placeholder="手动添加模型名（多个用逗号分隔）" value={manualInput}
+                onChange={(e) => setManualInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addManual(); } }} />
+              <button className="btn small" onClick={addManual} disabled={!manualInput.trim()}>＋ 添加</button>
+            </div>
+            {effectiveWhitelist && hiddenCount > 0 && (
+              <div className="hint-text">将隐藏 {hiddenCount} 个未勾选的模型；保存后探测只针对勾选的模型。</div>
+            )}
+            {!effectiveWhitelist && allNames.length > selected.size && (
+              <div className="hint-text">未开启“只启用勾选的模型”：保存后上游 /v1/models 返回的模型都会参与探测{selected.size > 0 ? `；你选的 ${selected.size} 个会在上游列表不可用时兜底使用` : ''}。</div>
+            )}
+          </div>
+
           <label className="row gap-6" style={{ fontSize: 13, color: 'var(--text-dim)' }}><input type="checkbox" checked={probeAfter} onChange={(e) => setProbeAfter(e.target.checked)} /> 保存后立即探测该上游</label>
         </div>
         <div className="modal-foot"><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={busy || !form.base_url} onClick={submit}>{busy ? '保存中…' : '保存'}</button></div>
@@ -691,7 +794,7 @@ function ProvidersPage({ push, reloadConfig }: { push: PushToast; reloadConfig: 
                 <div className="url">{p.base_url}</div>
                 <div className="row wrap gap-6">
                   <span className="chip mono">前缀 {p.prefix}</span>
-                  <span className="chip">{count} 个模型</span>
+                  <span className="chip">{p.models_whitelist ? `仅启用 ${count} 个模型` : `${count} 个模型`}</span>
                   <span className={`chip ${p.has_key ? 'green' : 'red'}`}>{p.has_key ? 'Key 已配置' : '缺少 Key'}</span>
                 </div>
                 {p.note && <div className="hint-text">{p.note}</div>}
@@ -707,7 +810,7 @@ function ProvidersPage({ push, reloadConfig }: { push: PushToast; reloadConfig: 
         </div>
       )}
 
-      {modalOpen && <ProviderModal editing={editing} onClose={() => setModalOpen(false)} onSaved={() => refresh()} push={push} />}
+      {modalOpen && <ProviderModal editing={editing} knownModels={editing?.discovered || []} onClose={() => setModalOpen(false)} onSaved={() => refresh()} push={push} />}
     </div>
   );
 }
