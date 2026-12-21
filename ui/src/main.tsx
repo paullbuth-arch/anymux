@@ -1,5 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/inter';
+import {
+  Activity,
+  Boxes,
+  ClipboardList,
+  Copy,
+  FlaskConical,
+  Gauge,
+  Moon,
+  Plug,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  Stethoscope,
+  Sun,
+  SunMoon,
+  X,
+} from 'lucide-react';
 import './styles.css';
 import { api, copyText, del, fmtContext, fmtInt, fmtMs, fmtTime, get, initToken, post, PROTOCOLS, Protocol } from './api';
 
@@ -19,6 +38,34 @@ function useToasts() {
   return { toasts, push };
 }
 type PushToast = (text: string, err?: boolean) => void;
+
+/** Close overlays on Escape; restores nothing so callers just pass their close fn. */
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+}
+
+type ThemePref = 'system' | 'light' | 'dark';
+
+function useTheme() {
+  const [pref, setPref] = useState<ThemePref>(() => {
+    const saved = localStorage.getItem('anymux:theme');
+    return saved === 'light' || saved === 'dark' ? saved : 'system';
+  });
+  useEffect(() => {
+    if (pref === 'system') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', pref);
+    localStorage.setItem('anymux:theme', pref);
+  }, [pref]);
+  const cycle = () => setPref((p) => (p === 'system' ? 'light' : p === 'light' ? 'dark' : 'system'));
+  const label = pref === 'system' ? '跟随系统' : pref === 'light' ? '浅色' : '深色';
+  return { pref, label, cycle };
+}
 
 function StatusPill({ status }: { status: string }) {
   if (status === 'ok') return <span className="pill ok"><i className="dot" />成功</span>;
@@ -54,8 +101,22 @@ function ProtoBadges({ protocols, tried }: { protocols: Record<string, string>; 
 }
 
 function CopyBtn({ text, label = '复制', small = true, onToast }: { text: string; label?: string; small?: boolean; onToast: PushToast }) {
+  const [done, setDone] = useState(false);
   return (
-    <button className={`btn ${small ? 'small' : ''} ghost`} onClick={(e) => { e.stopPropagation(); copyText(text); onToast('已复制到剪贴板'); }}>{label}</button>
+    <button
+      className={`btn ${small ? 'small' : ''} ghost`}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        copyText(text);
+        onToast('已复制到剪贴板');
+        setDone(true);
+        setTimeout(() => setDone(false), 1400);
+      }}
+    >
+      <Copy size={small ? 13 : 14} />
+      {done ? '已复制' : label}
+    </button>
   );
 }
 
@@ -285,6 +346,7 @@ function ModelDrawer({ modelId, onClose, onChanged, push }: { modelId: string; o
   }, [modelId]);
 
   useEffect(() => { load().catch((e) => push(String(e), true)); }, [load, push]);
+  useEscape(onClose);
 
   const save = async () => {
     const manual: any = {};
@@ -354,7 +416,7 @@ function ModelDrawer({ modelId, onClose, onChanged, push }: { modelId: string; o
       <div className="drawer" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
           <div className="grow"><h2>{data.model_id}</h2><div className="faint" style={{ fontSize: 12 }}>{data.provider_id} · 上游模型 {data.upstream_model} · 原生 {data.native_protocol}</div></div>
-          <button className="btn small ghost" onClick={onClose}>关闭 ✕</button>
+          <button className="btn small ghost" onClick={onClose} title="关闭 (Esc)"><X size={15} />关闭</button>
         </div>
         <div className="drawer-body">
           <div className="drawer-section">
@@ -593,6 +655,7 @@ function ProviderModal({ editing, knownModels, onClose, onSaved, push }: { editi
   const [manualInput, setManualInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [probeAfter, setProbeAfter] = useState(true);
+  useEscape(onClose);
   const keySet = !!editing?.has_key;
 
   const discover = async (announce = true) => {
@@ -672,7 +735,7 @@ function ProviderModal({ editing, knownModels, onClose, onSaved, push }: { editi
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: 'min(760px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><h2>{isNew ? '添加上游' : `编辑上游 · ${editing.id}`}</h2><button className="btn small ghost" onClick={onClose}>关闭 ✕</button></div>
+        <div className="modal-head"><h2>{isNew ? '添加上游' : `编辑上游 · ${editing.id}`}</h2><button className="btn small ghost" onClick={onClose} title="关闭 (Esc)"><X size={15} />关闭</button></div>
         <div className="modal-body">
           {isNew && (
             <div className="row wrap gap-6">
@@ -818,10 +881,11 @@ function ProvidersPage({ push, reloadConfig }: { push: PushToast; reloadConfig: 
 /* ------------------------------------------------------------------ Requests */
 
 function RequestDetail({ r, onClose }: { r: any; onClose: () => void }) {
+  useEscape(onClose);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><h2>请求详情</h2><button className="btn small ghost" onClick={onClose}>关闭 ✕</button></div>
+        <div className="modal-head"><h2>请求详情</h2><button className="btn small ghost" onClick={onClose} title="关闭 (Esc)"><X size={15} />关闭</button></div>
         <div className="modal-body">
           <div className="kv">
             <div className="k">时间</div><div>{r.ts}</div>
@@ -1238,13 +1302,97 @@ function DoctorPage({ push }: { push: PushToast }) {
   );
 }
 
+/* ------------------------------------------------------------------ Command palette */
+
+interface CmdItem {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  icon: React.ReactNode;
+  run: () => void;
+}
+
+function CommandPalette({ items, onClose }: { items: CmdItem[]; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [idx, setIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return items;
+    return items.filter((it) => `${it.group} ${it.label} ${it.hint || ''}`.toLowerCase().includes(s));
+  }, [items, q]);
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => { setIdx(0); }, [q]);
+  useEscape(onClose);
+
+  const run = (it: CmdItem | undefined) => { if (!it) return; onClose(); it.run(); };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(i + 1, filtered.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); run(filtered[idx]); }
+  };
+
+  let lastGroup = '';
+  return (
+    <div className="cmdk-backdrop" onClick={onClose}>
+      <div className="cmdk" onClick={(e) => e.stopPropagation()} onKeyDown={onKey}>
+        <div className="cmdk-input-row">
+          <Search size={16} />
+          <input
+            ref={inputRef}
+            className="cmdk-input"
+            placeholder="搜索页面、操作或模型…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <span className="kbd">Esc</span>
+        </div>
+        <div className="cmdk-list">
+          {filtered.length === 0 && <div className="hint-text" style={{ padding: 16, textAlign: 'center' }}>没有匹配项</div>}
+          {filtered.map((it, i) => {
+            const showGroup = it.group !== lastGroup;
+            lastGroup = it.group;
+            return (
+              <React.Fragment key={it.id}>
+                {showGroup && <div className="cmdk-group">{it.group}</div>}
+                <button
+                  className={`cmdk-item ${i === idx ? 'active' : ''}`}
+                  onMouseEnter={() => setIdx(i)}
+                  onClick={() => run(it)}
+                >
+                  {it.icon}
+                  <span>{it.label}</span>
+                  {it.hint && <span className="cmdk-meta">{it.hint}</span>}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
+        <div className="cmdk-foot">
+          <span><span className="kbd">↑</span> <span className="kbd">↓</span> 选择</span>
+          <span><span className="kbd">↵</span> 执行</span>
+          <span className="spacer" />
+          <span>Ctrl K 随时打开</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ App shell */
 
 function App() {
   const [page, setPage] = useState<Page>('overview');
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<any>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteModels, setPaletteModels] = useState<any[]>([]);
   const { toasts, push } = useToasts();
+  const theme = useTheme();
   const reloadRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -1258,19 +1406,59 @@ function App() {
     return () => clearInterval(t);
   }, [ready]);
 
-  const navItems: { id: Page; label: string; icon: string }[] = [
-    { id: 'overview', label: '总览', icon: '◎' },
-    { id: 'models', label: '模型矩阵', icon: '▦' },
-    { id: 'providers', label: '上游', icon: '⇄' },
-    { id: 'requests', label: '请求观测', icon: '≡' },
-    { id: 'playground', label: '调试台', icon: '▶' },
-    { id: 'connect', label: '接入工具', icon: '⇥' },
-    { id: 'doctor', label: '诊断', icon: '✚' },
+  // Global shortcuts: Ctrl/Cmd+K opens palette, Alt+1..7 jumps between pages.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (e.altKey && e.key >= '1' && e.key <= '7') {
+        const order: Page[] = ['overview', 'models', 'providers', 'requests', 'playground', 'connect', 'doctor'];
+        const target = order[Number(e.key) - 1];
+        if (target) { e.preventDefault(); setPage(target); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!paletteOpen) return;
+    get('/ui/api/models').then((d) => setPaletteModels(d.models || [])).catch(() => {});
+  }, [paletteOpen]);
+
+  const navItems: { id: Page; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: '总览', icon: <Gauge size={16} /> },
+    { id: 'models', label: '模型矩阵', icon: <Boxes size={16} /> },
+    { id: 'providers', label: '上游', icon: <Server size={16} /> },
+    { id: 'requests', label: '请求观测', icon: <Activity size={16} /> },
+    { id: 'playground', label: '调试台', icon: <FlaskConical size={16} /> },
+    { id: 'connect', label: '接入工具', icon: <Plug size={16} /> },
+    { id: 'doctor', label: '诊断', icon: <Stethoscope size={16} /> },
   ];
 
-  if (!ready) return <div className="empty">正在连接 anymux…</div>;
+  const paletteItems: CmdItem[] = useMemo(() => {
+    const pages: CmdItem[] = navItems.map((n) => ({
+      id: `page-${n.id}`, group: '页面', label: n.label, hint: `Alt+${navItems.indexOf(n) + 1}`,
+      icon: n.icon, run: () => setPage(n.id),
+    }));
+    const actions: CmdItem[] = [
+      { id: 'act-probe', group: '操作', label: '探测全部上游', icon: <RefreshCw size={15} />, run: async () => { await post('/ui/api/probe', { force: false }); push('探测已开始'); } },
+      { id: 'act-reprobe', group: '操作', label: '全量重探（忽略缓存）', icon: <RefreshCw size={15} />, run: async () => { await post('/ui/api/probe', { force: true }); push('全量重探已开始'); } },
+      { id: 'act-add-provider', group: '操作', label: '添加上游', icon: <Plus size={15} />, run: () => setPage('providers') },
+      { id: 'act-theme', group: '操作', label: `切换主题（当前：${theme.label}）`, icon: <SunMoon size={15} />, run: theme.cycle },
+    ];
+    const models: CmdItem[] = paletteModels.map((m) => ({
+      id: `model-${m.model_id}`, group: '模型', label: m.upstream_model || m.model_id,
+      hint: m.model_id, icon: <Boxes size={15} />, run: () => setPage('models'),
+    }));
+    return [...pages, ...actions, ...models];
+  }, [paletteModels, theme.pref]);
+
+  if (!ready) return <div className="empty"><span className="spin" style={{ marginRight: 8 }} />正在连接 anymux…</div>;
 
   const title = navItems.find((n) => n.id === page)?.label || '';
+  const ThemeIcon = theme.pref === 'light' ? Sun : theme.pref === 'dark' ? Moon : SunMoon;
 
   return (
     <div className="app">
@@ -1279,14 +1467,20 @@ function App() {
           <div className="brand-mark">a</div>
           <div><div className="brand-name">anymux</div><div className="brand-sub">万能协议转接头</div></div>
         </div>
-        {navItems.map((n) => (
-          <button key={n.id} className={`nav-item ${page === n.id ? 'active' : ''}`} onClick={() => setPage(n.id)}>
-            <span className="ico" style={{ textAlign: 'center' }}>{n.icon}</span>{n.label}
+        {navItems.map((n, i) => (
+          <button key={n.id} className={`nav-item ${page === n.id ? 'active' : ''}`} onClick={() => setPage(n.id)} title={`${n.label} (Alt+${i + 1})`}>
+            <span className="ico">{n.icon}</span>{n.label}
           </button>
         ))}
         <div className="nav-spacer" />
+        <button className="theme-btn" onClick={theme.cycle} title="切换主题">
+          <ThemeIcon size={14} />
+          <span>主题：{theme.label}</span>
+        </button>
         <div className="side-foot">
-          <span className={`pill ${status ? 'ok' : ''}`} style={{ marginBottom: 6 }}><i className="dot" />{status ? '运行中' : '未连接'}</span><br />
+          <span className={`pill ${status ? 'ok' : ''}`} style={{ marginBottom: 6 }}>
+            <i className={`dot ${status ? 'live' : ''}`} />{status ? '运行中' : '未连接'}
+          </span><br />
           :{status?.port || '…'} · v{status?.version || '…'}<br />{status?.data_dir}
         </div>
       </aside>
@@ -1296,6 +1490,12 @@ function App() {
           <span className="sub">anymux · 本地协议网关</span>
           <span className="spacer" />
           {status?.job?.running && <span className="pill info"><span className="spin" />{status.job.label} {status.job.done}/{status.job.total || '?'}</span>}
+          <button className="search-trigger" onClick={() => setPaletteOpen(true)} title="命令面板 (Ctrl+K)">
+            <Search size={14} />
+            <span className="label">搜索或跳转…</span>
+            <span className="spacer" />
+            <span className="kbd">Ctrl</span><span className="kbd">K</span>
+          </button>
         </header>
         <main className="content">
           {page === 'overview' && <OverviewPage onNav={setPage} push={push} />}
@@ -1307,6 +1507,7 @@ function App() {
           {page === 'doctor' && <DoctorPage push={push} />}
         </main>
       </div>
+      {paletteOpen && <CommandPalette items={paletteItems} onClose={() => setPaletteOpen(false)} />}
       <div className="toast-wrap">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.err ? 'err' : ''}`}>{t.text}</div>)}
       </div>
