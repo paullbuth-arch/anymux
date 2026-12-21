@@ -107,13 +107,15 @@ async fn main() -> Result<()> {
     let store = Store::open(&anymux_core::config::db_path(&home))?;
     let app = Arc::new(AppState::new(home.clone(), store)?);
 
+    // Bare `anymux` behaves like `dsh web`: serve in the background when not already
+    // running, open the console in the default browser, and return the shell prompt.
     match cli.command.unwrap_or(Commands::Start {
-        detach: false,
+        detach: true,
         no_open: false,
     }) {
         Commands::Start { detach, no_open } => {
             if detach {
-                server::spawn_detached(&home, cli.port, no_open)?;
+                server::spawn_detached(&app, cli.port, no_open)?;
                 return Ok(());
             }
             server::run(app, cli.port, no_open).await

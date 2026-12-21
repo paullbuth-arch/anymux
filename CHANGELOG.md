@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 一条命令启动（对齐 DSH 的 `dsh web` 体验）
+
+- 无参数 `anymux` 等价于 `start --detach`：后台启动网关，等待 `/health` 就绪后自动用系统默认浏览器打开控制台并返回 shell；已在运行时不会重复启动，直接打开现有控制台
+- `--detach` 现在等健康检查通过再报告成功（12s 超时），失败时打印日志路径
+- 浏览器打开改用无窗口的 `cmd /C start`（Windows 加 `CREATE_NO_WINDOW`），并等待启动器完成握手；SSH 会话（`SSH_CONNECTION` / `SSH_TTY`）下自动跳过打开并改用打印 URL 提示，`--no-open` 仍可手动关闭
+- 新增 `npm/` 启动器包（`npm install -g anymux` → `anymux`）：`postinstall` 按平台从 GitHub Releases 下载原生二进制，`bin/anymux.js` 透传参数；release 工作流在配置 `NPM_TOKEN` 时自动发布 npm
+
 ### 控制台视觉与交互（借鉴 T3 Code）
 
 - 主题令牌重做：zinc 中性色 + 蓝强调色，自动跟随系统深浅色，并在顶栏提供「主题：跟随系统 / 浅色 / 深色」切换（持久化到 `localStorage`）

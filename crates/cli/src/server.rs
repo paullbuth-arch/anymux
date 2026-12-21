@@ -6,9 +6,10 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
+use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{proxy, ui};
 
@@ -179,6 +180,11 @@ pub async fn run_blocking(app: Arc<AppState>, port: Option<u16>, no_open: bool) 
     let cfg = app.config();
     let host = cfg.server.host.clone();
     let port = port.unwrap_or(cfg.server.port);
+    if is_running(&app.home) && health_ok(&host, port) {
+        println!("anymux is already running on {host}:{port}");
+        announce_console(port, no_open);
+        return Ok(());
+    }
     let addr: SocketAddr = format!("{host}:{port}")
         .parse()
         .with_context(|| format!("invalid listen address {host}:{port}"))?;
@@ -187,14 +193,11 @@ pub async fn run_blocking(app: Arc<AppState>, port: Option<u16>, no_open: bool) 
     })?;
     let actual = listener.local_addr()?;
     println!("anymux listening on http://{actual}");
-    println!("console:  http://127.0.0.1:{}/ui", actual.port());
+    println!("console:  {}", console_url(actual.port()));
     println!("data dir: {}", app.home.display());
     let pid = std::process::id();
     let _ = std::fs::write(app.home.join("anymux.pid"), pid.to_string());
-    if !no_open {
-        let url = format!("http://127.0.0.1:{}/ui", actual.port());
-        let _ = open_browser(&url);
-    }
+    announce_console(actual.port(), no_open);
     let router = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
@@ -207,27 +210,145 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+pub fn console_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/ui")
+}
+
+/// Mirrors DSH's launch behavior: an invocation under SSH cannot reach the local listener,
+/// so it prints the URL and leaves browser handoff to the operator.
+fn launched_through_ssh() -> bool {
+    ["SSH_CONNECTION", "SSH_TTY"]
+        .iter()
+        .any(|k| std::env::var(k).map(|v| !v.is_empty()).unwrap_or(false))
+}
+
+fn should_open_browser(no_open: bool) -> bool {
+    !no_open && !launched_through_ssh()
+}
+
+/// Print the console URL and hand it to the default browser when appropriate.
+fn announce_console(port: u16, no_open: bool) {
+    let url = console_url(port);
+    if launched_through_ssh() && !no_open {
+        println!(
+            "anymux: SSH session detected; not opening a browser. Open {url} through a tunnel."
+        );
+        return;
+    }
+    if !should_open_browser(no_open) {
+        return;
+    }
+    println!("anymux: opening the default browser; pass --no-open to disable");
+    if let Err(e) = open_browser(&url) {
+        eprintln!("anymux: could not open the default browser ({e}); open {url} manually");
+    }
+}
+
 pub fn open_browser(url: &str) -> Result<()> {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(url).spawn()?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open").arg(url).spawn()?;
+    let mut cmd = {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", "start", "", url]);
+            c.creation_flags(CREATE_NO_WINDOW);
+            c
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let mut c = std::process::Command::new("open");
+            c.arg(url);
+            c
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let mut c = std::process::Command::new("xdg-open");
+            c.arg(url);
+            c
+        }
+    };
+    let mut child = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .context("spawn browser launcher")?;
+    // Keep the launcher alive until it has handed the URL to the OS; a short-lived detached
+    // CLI exiting immediately would otherwise let the launcher die with its job object.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => anyhow::bail!("browser launcher exited with {status}"),
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(e) => return Err(e).context("wait browser launcher"),
+        }
     }
     Ok(())
 }
 
-pub fn spawn_detached(home: &std::path::Path, port: Option<u16>, _no_open: bool) -> Result<()> {
+fn probe_host(host: &str) -> &str {
+    match host {
+        "" | "0.0.0.0" | "::" => "127.0.0.1",
+        other => other,
+    }
+}
+
+fn health_ok(host: &str, port: u16) -> bool {
+    let host = probe_host(host);
+    let addr = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let Ok(addr) = addr.parse::<SocketAddr>() else {
+        return false;
+    };
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250))
+    else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    if stream
+        .write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = String::new();
+    let _ = stream.read_to_string(&mut buf);
+    buf.contains("\"ok\":true") && buf.contains("\"service\":\"anymux\"")
+}
+
+fn wait_for_health(host: &str, port: u16, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if health_ok(host, port) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    false
+}
+
+pub fn spawn_detached(app: &AppState, port: Option<u16>, no_open: bool) -> Result<()> {
+    let home = app.home.as_path();
+    let cfg = app.config();
+    let host = cfg.server.host.clone();
+    let listen_port = port.unwrap_or(cfg.server.port);
     if is_running(home) {
-        println!("anymux is already running");
+        let running_port = [listen_port, cfg.server.port]
+            .into_iter()
+            .find(|p| health_ok(&host, *p));
+        match running_port {
+            Some(p) => {
+                println!("anymux is already running on {host}:{p}");
+                announce_console(p, no_open);
+            }
+            None => println!("anymux is already running"),
+        }
         return Ok(());
     }
     let exe = std::env::current_exe()?;
@@ -263,11 +384,21 @@ pub fn spawn_detached(home: &std::path::Path, port: Option<u16>, _no_open: bool)
         }
     }
     let child = cmd.spawn().context("spawn detached anymux")?;
-    println!(
-        "started anymux in background (pid {}), log: {}",
-        child.id(),
-        log.display()
-    );
+    if wait_for_health(&host, listen_port, Duration::from_secs(12)) {
+        println!(
+            "started anymux in background (pid {}), log: {}",
+            child.id(),
+            log.display()
+        );
+        println!("console:  {}", console_url(listen_port));
+        announce_console(listen_port, no_open);
+    } else {
+        eprintln!(
+            "anymux did not become ready within 12s (pid {}); see log: {}",
+            child.id(),
+            log.display()
+        );
+    }
     Ok(())
 }
 

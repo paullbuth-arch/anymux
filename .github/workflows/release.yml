@@ -84,3 +84,31 @@ jobs:
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "anymux $tag" --generate-notes
           fi
           gh release upload "$tag" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+
+  npm:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Sync npm wrapper version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          node -e "const fs=require('fs');const p='npm/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n')" "$tag"
+
+      - name: Publish to npm
+        working-directory: npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret not set; skipping npm publish."
+            exit 0
+          fi
+          npm publish --access public --registry https://registry.npmjs.org

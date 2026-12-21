@@ -15,12 +15,27 @@ Windows 上如果用 git-bash 触发 cargo，项目内 `.cargo/config.toml` 已�
 
 ## 快速开始
 
+一条命令启动并在浏览器打开控制台（和 `dsh web` 一样的体验）：
+
 ```bash
-anymux start          # 前台启动，自动打开 http://127.0.0.1:3500/ui
+npm install -g anymux  # 安装 npm 启动器（首次会从 GitHub Releases 下载原生二进制）
+anymux                 # 后台启动网关，自动打开 http://127.0.0.1:3500/ui；已在运行则直接打开
+```
+
+也可以直接使用下载/编译的 `anymux` 可执行文件：
+
+```bash
+anymux                # 同上：后台启动 + 自动打开浏览器
+anymux start          # 前台启动（Ctrl+C 停止），同样自动打开浏览器
 anymux start --detach # 后台启动
+anymux start --no-open # 不打开浏览器（SSH 会话下也会自动跳过）
 anymux stop
 anymux status
 ```
+
+npm 包在 `npm/` 目录：`package.json` 的 `postinstall` 按平台从 GitHub Releases 下载
+`anymux` 二进制到 `vendor/`，`bin/anymux.js` 只是把参数原样转交给它。推 `v*` tag 时
+release 工作流会在设置了 `NPM_TOKEN` 的情况下自动发布。
 
 也可以在控制台里完成：添加上游 → 自动探测 → 接入工具。数据目录默认 `%APPDATA%/anymux`（Linux/macOS 为 `~/.config/anymux`），可用 `--home <dir>` 或环境变量 `ANYMUX_HOME` 指定。
 
@@ -28,7 +43,8 @@ anymux status
 
 | 命令 | 说明 |
 |---|---|
-| `anymux start [--detach] [--no-open]` | 启动网关与 Web 控制台 |
+| `anymux`（无参数） | 后台启动网关并打开浏览器控制台（等价于 `start --detach`） |
+| `anymux start [--detach] [--no-open]` | 启动网关与 Web 控制台；`--detach` 后台运行并等待就绪后打开浏览器 |
 | `anymux stop` | 停止后台实例 |
 | `anymux status` | 查看运行状态与端点 |
 | `anymux probe [--provider a,b] [--force] [--effort] [--caps]` | 探测上游 `/v1/models`，并发测试每个模型的三种协议；`--effort` 实测思考等级，`--caps` 实测视觉/结构化输出 |

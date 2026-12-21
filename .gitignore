@@ -6,3 +6,6 @@
 /.real-home
 /ui/dist
 /dist
+
+/npm/vendor
+/npm/*.tgz

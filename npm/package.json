@@ -1,0 +1,34 @@
+{
+  "name": "anymux",
+  "version": "0.1.0",
+  "description": "Local universal protocol adapter for AI model gateways. Run `anymux` to start the gateway and open the web console.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "anymux": "bin/anymux.js"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "lib/"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/paullbuth-arch/anymux.git"
+  },
+  "homepage": "https://github.com/paullbuth-arch/anymux#readme",
+  "keywords": [
+    "llm",
+    "gateway",
+    "anthropic",
+    "openai",
+    "proxy",
+    "protocol-translation"
+  ]
+}
