@@ -10,6 +10,8 @@ import {
   Gauge,
   Moon,
   Plug,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
@@ -186,10 +188,10 @@ function OverviewPage({ onNav, push }: { onNav: (p: Page) => void; push: PushToa
 
       <div className="kpis">
         <div className="kpi"><div className="label">已接入模型</div><div className="value">{models.length}</div><div className="hint">{status?.probe_ok ?? 0} / {status?.probe_total ?? 0} 探测成功</div></div>
-        <div className="kpi"><div className="label">上游</div><div className="value">{status?.providers_enabled ?? 0}<span style={{ fontSize: 13, color: 'var(--text-faint)', fontWeight: 400 }}> / {providers}</span></div><div className="hint">启用 / 全部</div></div>
+        <div className="kpi"><div className="label">上游</div><div className="value">{status?.providers_enabled ?? 0}<span style={{ fontSize: 13, color: 'var(--muted-foreground)', fontWeight: 400 }}> / {providers}</span></div><div className="hint">启用 / 全部</div></div>
         <div className="kpi"><div className="label">请求总数</div><div className="value">{fmtInt(totals.requests)}</div><div className="hint">{totals.requests ? `成功率 ${Math.round((totals.ok || 0) / totals.requests * 100)}%` : '暂无请求'}</div></div>
         <div className="kpi"><div className="label">平均首字延迟</div><div className="value">{fmtMs(totals.avg_ttft_ms)}</div><div className="hint">TTFT</div></div>
-        <div className="kpi"><div className="label">平均吞吐</div><div className="value">{totals.avg_tokens_per_sec ? `${Math.round(totals.avg_tokens_per_sec)}` : '—'}<span style={{ fontSize: 12, color: 'var(--text-faint)', fontWeight: 400 }}> tok/s</span></div><div className="hint">输出 tokens</div></div>
+        <div className="kpi"><div className="label">平均吞吐</div><div className="value">{totals.avg_tokens_per_sec ? `${Math.round(totals.avg_tokens_per_sec)}` : '—'}<span style={{ fontSize: 12, color: 'var(--muted-foreground)', fontWeight: 400 }}> tok/s</span></div><div className="hint">输出 tokens</div></div>
       </div>
 
       <div className="grid-2">
@@ -581,7 +583,7 @@ function ModelsPage({ push }: { push: PushToast }) {
               <tbody>
                 {Object.entries(grouped).map(([pid, list]) => (
                   <React.Fragment key={pid}>
-                    <tr><td colSpan={6} style={{ background: 'var(--panel-2)', fontWeight: 600, fontSize: 12, color: 'var(--text-dim)', padding: '6px 14px' }}>{list[0].provider_name} <span className="mono faint" style={{ marginLeft: 6 }}>{pid}</span> · {list.length} 个模型</td></tr>
+                    <tr className="group-row"><td colSpan={6}>{list[0].provider_name} <span className="mono faint" style={{ marginLeft: 6, fontWeight: 400, textTransform: 'none' }}>{pid}</span><span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--muted-foreground)' }}>· {list.length} 个模型</span></td></tr>
                     {list.map((m) => <ModelRow key={m.model_id} m={m} onOpen={() => setDrawer(m.model_id)} />)}
                   </React.Fragment>
                 ))}
@@ -765,7 +767,7 @@ function ProviderModal({ editing, knownModels, onClose, onSaved, push }: { editi
               <span className="spacer" />
               <button className="btn small" disabled={discovering || !form.base_url} onClick={() => discover()}>{discovering ? <><span className="spin" /> 获取中…</> : '⟳ 从上游获取模型'}</button>
             </div>
-            <label className="row gap-6" style={{ fontSize: 12.5, color: 'var(--text-dim)' }}>
+            <label className="row gap-6" style={{ fontSize: 12.5, color: 'var(--muted-foreground)' }}>
               <input type="checkbox" checked={effectiveWhitelist}
                 onChange={(e) => setWhitelist(e.target.checked)} />
               只启用勾选的模型（未勾选的不出现在模型矩阵，也不参与探测）
@@ -802,7 +804,7 @@ function ProviderModal({ editing, knownModels, onClose, onSaved, push }: { editi
             )}
           </div>
 
-          <label className="row gap-6" style={{ fontSize: 13, color: 'var(--text-dim)' }}><input type="checkbox" checked={probeAfter} onChange={(e) => setProbeAfter(e.target.checked)} /> 保存后立即探测该上游</label>
+          <label className="row gap-6" style={{ fontSize: 13, color: 'var(--muted-foreground)' }}><input type="checkbox" checked={probeAfter} onChange={(e) => setProbeAfter(e.target.checked)} /> 保存后立即探测该上游</label>
         </div>
         <div className="modal-foot"><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={busy || !form.base_url} onClick={submit}>{busy ? '保存中…' : '保存'}</button></div>
       </div>
@@ -836,10 +838,12 @@ function ProvidersPage({ push, reloadConfig }: { push: PushToast; reloadConfig: 
   return (
     <div className="page">
       <div className="row wrap gap-12">
-        <h2 style={{ margin: 0, fontSize: 16 }}>上游</h2>
-        <span className="spacer" />
-        {job?.running && <span className="pill info"><span className="spin" />{job.label} {job.done}/{job.total || '?'}</span>}
-        <button className="btn primary" onClick={() => { setEditing(null); setModalOpen(true); }}>＋ 添加上游</button>
+        <div className="row gap-6">
+          {providers.length > 0 && <span className="sub">{providers.length} 个上游 · {models.length} 个模型</span>}
+          <span className="spacer" />
+          {job?.running && <span className="pill info"><span className="spin" />{job.label} {job.done}/{job.total || '?'}</span>}
+          <button className="btn primary" onClick={() => { setEditing(null); setModalOpen(true); }}>＋ 添加上游</button>
+        </div>
       </div>
 
       {providers.length === 0 ? (
@@ -901,14 +905,14 @@ function RequestDetail({ r, onClose }: { r: any; onClose: () => void }) {
           </div>
           {r.warnings?.length > 0 && (
             <div>
-              <h3 style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--text-faint)', margin: '0 0 6px' }}>转换告警 / 降级</h3>
-              <div className="checks">{r.warnings.map((w: string, i: number) => <div key={i} className="check-row"><span className="mark" style={{ color: 'var(--amber)' }}>!</span><div className="detail">{w}</div></div>)}</div>
+              <h3 style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--muted-foreground)', margin: '0 0 6px' }}>转换告警 / 降级</h3>
+              <div className="checks">{r.warnings.map((w: string, i: number) => <div key={i} className="check-row"><span className="mark" style={{ color: 'var(--warning-foreground)' }}>!</span><div className="detail">{w}</div></div>)}</div>
             </div>
           )}
           {r.error && (
             <div>
-              <h3 style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--text-faint)', margin: '0 0 6px' }}>错误</h3>
-              <div className="code-box" style={{ borderColor: 'var(--red)' }}>{r.error}</div>
+              <h3 style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--muted-foreground)', margin: '0 0 6px' }}>错误</h3>
+              <div className="code-box" style={{ borderColor: 'var(--error)' }}>{r.error}</div>
             </div>
           )}
         </div>
@@ -950,7 +954,7 @@ function RequestsPage({ push }: { push: PushToast }) {
         <div className="kpi"><div className="label">请求数</div><div className="value">{fmtInt(totals.requests)}</div></div>
         <div className="kpi"><div className="label">成功率</div><div className="value">{totals.requests ? `${Math.round((totals.ok || 0) / totals.requests * 100)}%` : '—'}</div></div>
         <div className="kpi"><div className="label">平均 TTFT</div><div className="value">{fmtMs(totals.avg_ttft_ms)}</div></div>
-        <div className="kpi"><div className="label">平均吞吐</div><div className="value">{totals.avg_tokens_per_sec ? Math.round(totals.avg_tokens_per_sec) : '—'}<span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-faint)' }}> tok/s</span></div></div>
+        <div className="kpi"><div className="label">平均吞吐</div><div className="value">{totals.avg_tokens_per_sec ? Math.round(totals.avg_tokens_per_sec) : '—'}<span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted-foreground)' }}> tok/s</span></div></div>
       </div>
 
       {models.length > 0 && (
@@ -1116,7 +1120,7 @@ function PlaygroundPage({ push }: { push: PushToast }) {
             {result && result.text && <div className="row gap-6"><CopyBtn text={result.text} label="复制响应" onToast={push} /></div>}
             {lastLog && (
               <div>
-                <h3 style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--text-faint)', margin: '0 0 8px' }}>本次实际路由</h3>
+                <h3 style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--muted-foreground)', margin: '0 0 8px' }}>本次实际路由</h3>
                 <div className="kv">
                   <div className="k">协议路径</div><div className="mono">{lastLog.inbound} → {lastLog.outbound} {lastLog.passthrough ? '（透传）' : '（转换）'}</div>
                   <div className="k">思考等级</div><div>请求 {lastLog.effort_requested || '未指定'} → 生效 {lastLog.effort_applied || '未发送'}</div>
@@ -1124,9 +1128,9 @@ function PlaygroundPage({ push }: { push: PushToast }) {
                   <div className="k">TTFT</div><div>{fmtMs(lastLog.ttft_ms)}</div>
                 </div>
                 {lastLog.warnings?.length > 0 && (
-                  <div className="checks" style={{ marginTop: 10 }}>{lastLog.warnings.map((w: string, i: number) => <div key={i} className="check-row"><span className="mark" style={{ color: 'var(--amber)' }}>!</span><div className="detail">{w}</div></div>)}</div>
+                  <div className="checks" style={{ marginTop: 10 }}>{lastLog.warnings.map((w: string, i: number) => <div key={i} className="check-row"><span className="mark" style={{ color: 'var(--warning-foreground)' }}>!</span><div className="detail">{w}</div></div>)}</div>
                 )}
-                {lastLog.error && <div className="code-box" style={{ marginTop: 10, borderColor: 'var(--red)' }}>{lastLog.error}</div>}
+                {lastLog.error && <div className="code-box" style={{ marginTop: 10, borderColor: 'var(--error)' }}>{lastLog.error}</div>}
               </div>
             )}
           </div>
@@ -1391,6 +1395,7 @@ function App() {
   const [status, setStatus] = useState<any>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteModels, setPaletteModels] = useState<any[]>([]);
+  const [collapsed, setCollapsed] = useState<boolean>(() => localStorage.getItem('anymux:sidebar') === 'collapsed');
   const { toasts, push } = useToasts();
   const theme = useTheme();
   const reloadRef = useRef<() => void>(() => {});
@@ -1405,6 +1410,9 @@ function App() {
     const t = setInterval(load, 4000);
     return () => clearInterval(t);
   }, [ready]);
+  useEffect(() => {
+    localStorage.setItem('anymux:sidebar', collapsed ? 'collapsed' : 'open');
+  }, [collapsed]);
 
   // Global shortcuts: Ctrl/Cmd+K opens palette, Alt+1..7 jumps between pages.
   useEffect(() => {
@@ -1462,30 +1470,64 @@ function App() {
 
   return (
     <div className="app">
-      <aside className="sidebar">
+      <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`} data-app-sidebar="">
         <div className="brand">
           <div className="brand-mark">a</div>
-          <div><div className="brand-name">anymux</div><div className="brand-sub">万能协议转接头</div></div>
+          <div className="brand-text">
+            <div className="brand-name">anymux</div>
+            <div className="brand-sub">万能协议转接头</div>
+          </div>
+          <span className="spacer" />
+          {!collapsed && (
+            <button className="icon-btn" onClick={() => setCollapsed(true)} title="收起侧边栏">
+              <PanelLeftClose size={15} />
+            </button>
+          )}
         </div>
-        {navItems.map((n, i) => (
+
+        <div className="nav-label">工作台</div>
+        {navItems.slice(0, 6).map((n, i) => (
           <button key={n.id} className={`nav-item ${page === n.id ? 'active' : ''}`} onClick={() => setPage(n.id)} title={`${n.label} (Alt+${i + 1})`}>
-            <span className="ico">{n.icon}</span>{n.label}
+            <span className="ico">{n.icon}</span>
+            <span>{n.label}</span>
+            {!collapsed && <span className="nav-key">⌥{i + 1}</span>}
           </button>
         ))}
+        <div className="nav-label">系统</div>
+        {navItems.slice(6).map((n, i) => (
+          <button key={n.id} className={`nav-item ${page === n.id ? 'active' : ''}`} onClick={() => setPage(n.id)} title={`${n.label} (Alt+${i + 7})`}>
+            <span className="ico">{n.icon}</span>
+            <span>{n.label}</span>
+            {!collapsed && <span className="nav-key">⌥{i + 7}</span>}
+          </button>
+        ))}
+
         <div className="nav-spacer" />
-        <button className="theme-btn" onClick={theme.cycle} title="切换主题">
-          <ThemeIcon size={14} />
-          <span>主题：{theme.label}</span>
-        </button>
+        <div className="side-actions">
+          {collapsed && (
+            <button className="icon-btn" onClick={() => setCollapsed(false)} title="展开侧边栏">
+              <PanelLeftOpen size={15} />
+            </button>
+          )}
+          <button className="theme-btn" onClick={theme.cycle} title="切换主题">
+            <ThemeIcon size={14} />
+            <span>主题：{theme.label}</span>
+          </button>
+        </div>
         <div className="side-foot">
-          <span className={`pill ${status ? 'ok' : ''}`} style={{ marginBottom: 6 }}>
-            <i className={`dot ${status ? 'live' : ''}`} />{status ? '运行中' : '未连接'}
-          </span><br />
+          <div className="status-line">
+            <span className={`pill ${status ? 'ok' : ''}`}><i className={`dot ${status ? 'live' : ''}`} />{status ? '运行中' : '未连接'}</span>
+          </div>
           :{status?.port || '…'} · v{status?.version || '…'}<br />{status?.data_dir}
         </div>
       </aside>
       <div className="main">
         <header className="topbar">
+          {collapsed && (
+            <button className="icon-btn" onClick={() => setCollapsed(false)} title="展开侧边栏">
+              <PanelLeftOpen size={16} />
+            </button>
+          )}
           <h1>{title}</h1>
           <span className="sub">anymux · 本地协议网关</span>
           <span className="spacer" />
