@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { resolveBinary } from '../lib/binary.js';
 
 const binary = resolveBinary();
 if (!binary) {
-  console.error('anymux: native binary not found.');
-  console.error('Reinstall the package (`npm i -g anymux`) or set ANYMUX_BIN to an anymux executable.');
+  if (process.env.ANYMUX_BIN) {
+    console.error(`anymux: ANYMUX_BIN points to a missing file: ${process.env.ANYMUX_BIN}`);
+  } else {
+    console.error('anymux: native binary not found.');
+    console.error('Reinstall the package (`npm i -g anymux`) or set ANYMUX_BIN to an anymux executable.');
+  }
   process.exit(1);
 }
 

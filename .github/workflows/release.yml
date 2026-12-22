@@ -16,13 +16,16 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            archive: tar.gz
+            ext: tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
-            archive: tar.gz
+            ext: tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            ext: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            archive: zip
+            ext: tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -44,34 +47,39 @@ jobs:
       - name: Build binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Package (unix)
-        if: matrix.archive == 'tar.gz'
+      - name: Package
         shell: bash
         run: |
           set -euo pipefail
           name="anymux-${{ github.ref_name }}-${{ matrix.target }}"
+          exe="anymux"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then exe="anymux.exe"; fi
           mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/anymux" "dist/$name/"
+          cp "target/${{ matrix.target }}/release/$exe" "dist/$name/"
           cp README.md LICENSE CHANGELOG.md "dist/$name/"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
           echo "ASSET=dist/$name.tar.gz" >> "$GITHUB_ENV"
 
-      - name: Package (windows)
-        if: matrix.archive == 'zip'
-        shell: pwsh
+      - name: Checksum
+        shell: bash
         run: |
-          $name = "anymux-${{ github.ref_name }}-${{ matrix.target }}"
-          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/anymux.exe" "dist/$name/"
-          Copy-Item README.md, LICENSE, CHANGELOG.md "dist/$name/"
-          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
-          "ASSET=dist/$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          node -e '
+            const { createHash } = require("crypto");
+            const fs = require("fs");
+            const path = require("path");
+            const file = process.env.ASSET;
+            const hash = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+            fs.writeFileSync(`${file}.sha256`, `${hash}  ${path.basename(file)}\n`);
+          '
+          echo "SIDECAR=$ASSET.sha256" >> "$GITHUB_ENV"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: anymux-${{ matrix.target }}
-          path: ${{ env.ASSET }}
+          path: |
+            ${{ env.ASSET }}
+            ${{ env.SIDECAR }}
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -83,7 +91,7 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "anymux $tag" --generate-notes
           fi
-          gh release upload "$tag" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" "$ASSET" "$SIDECAR" --repo "$GITHUB_REPOSITORY" --clobber
 
   npm:
     needs: build

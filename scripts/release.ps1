@@ -38,12 +38,14 @@ Copy-Item "target/release/$exe" $outDir
 Copy-Item README.md, LICENSE, CHANGELOG.md $outDir
 
 if ($IsWindows) {
-    $zip = Join-Path $root "dist/$name.zip"
-    Remove-Item $zip -ErrorAction SilentlyContinue
-    Compress-Archive -Path $outDir -DestinationPath $zip
-    Write-Output "[OK] $zip"
+    $gz = Join-Path $root "dist/$name.tar.gz"
+    Remove-Item $gz -ErrorAction SilentlyContinue
+    tar -czf $gz -C (Join-Path $root 'dist') $name
+    $asset = $gz
 } else {
-    $tar = Join-Path $root "dist/$name.tar.gz"
-    tar -czf $tar -C (Join-Path $root 'dist') $name
-    Write-Output "[OK] $tar"
+    $asset = Join-Path $root "dist/$name.tar.gz"
+    tar -czf $asset -C (Join-Path $root 'dist') $name
 }
+$hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLower()
+Set-Content -Path "$asset.sha256" -Value "$hash  $(Split-Path -Leaf $asset)" -NoNewline
+Write-Output "[OK] $asset"
