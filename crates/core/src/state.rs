@@ -19,6 +19,9 @@ pub struct AppState {
     pub capabilities: std::sync::RwLock<std::collections::HashMap<String, CapabilityProfile>>,
     pub manual: std::sync::RwLock<std::collections::HashMap<String, crate::store::ManualOverride>>,
     pub judge_retries: std::sync::Mutex<std::collections::VecDeque<(i64, String)>>,
+    /// Signed Anthropic thinking blocks captured from translated responses, replayed on later
+    /// turns when the client protocol cannot carry signatures (Chat Completions / Responses).
+    pub thinking_cache: std::sync::Mutex<crate::replay::ThinkingCache>,
 }
 
 pub mod lockutil {
@@ -44,6 +47,7 @@ impl AppState {
             capabilities: std::sync::RwLock::new(capabilities),
             manual: std::sync::RwLock::new(manual),
             judge_retries: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            thinking_cache: std::sync::Mutex::new(crate::replay::ThinkingCache::new(512)),
         })
     }
 

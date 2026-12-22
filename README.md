@@ -77,13 +77,12 @@ release 工作流会在设置了 `NPM_TOKEN` 的情况下自动发布。
 
 ## 控制台
 
-- **总览**：状态、端点复制、快速探测、最近请求、协议矩阵速览
-- **模型矩阵**：按上游分组，逐模型显示三种协议的原生/转换徽章、上下文、思考等级、能力 chips；点击打开能力档案抽屉（字段级来源/置信度、真实请求实测、手动覆盖、被动学习记录）
-- **上游**：模板化添加/编辑/删除/重探
-- **请求观测**：KPI、按模型统计、实时请求流、请求详情（协议路径、思考等级改写、告警、错误翻译）
-- **调试台**：选模型 + 模拟入站协议 + 思考等级，走真实代理链路并展示实际路由
-- **接入工具**：Claude Code 一键写入（自动备份原 settings.json）、Codex/Cursor/通用片段复制
-- **诊断**：配置、token、上游密钥、探测、数据库、监听检查
+控制台只保留四个页面：
+
+- **总览**：运行状态、Anthropic / OpenAI 端点与 API Key 一键复制、三步引导
+- **上游**：添加 / 编辑 / 删除 / 重探；模板（OpenAI、Anthropic、DeepSeek）、从上游获取模型并勾选、高级选项折叠
+- **模型**：按上游分组，逐模型显示三种协议的原生 / 转换徽章、上下文、思考等级；点击行打开能力档案抽屉（探测结果、能力档案、手动覆盖）
+- **接入**：选择工具（Claude Code 一键写入并自动备份，Codex / Cursor / 通用 Anthropic 复制片段）
 
 ## 配置
 
@@ -133,7 +132,7 @@ node tests/mock_upstream.mjs 4010             # 协议受限的模拟上游
 ## 发布
 
 - CI（`.github/workflows/ci.yml`）：Windows / Linux / macOS 三平台执行前端构建、`cargo fmt --check`、`clippy -D warnings`、测试、release 构建
-- 发布（`.github/workflows/release.yml`）：推送 `v*` tag 后自动构建三平台二进制（`x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-msvc`），打包为 `tar.gz` / `zip` 并上传到 GitHub Release
+- 发布（`.github/workflows/release.yml`）：推送 `v*` tag 后自动构建四平台二进制（`x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-apple-darwin`、`x86_64-pc-windows-msvc`），统一打包为 `tar.gz` 并附带 `.sha256` 校验文件上传到 GitHub Release
 - 本机快速打包：`pwsh -NoProfile -File scripts/release.ps1`（产物在 `dist/`）
 
 ## 许可

@@ -253,6 +253,9 @@ fn join_endpoint(base: &str, suffix: &str) -> String {
 pub struct RoutingConfig {
     #[serde(default)]
     pub default_model: Option<String>,
+    /// Inject Anthropic `cache_control` breakpoints on translated requests (None = enabled).
+    #[serde(default)]
+    pub auto_cache_control: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 跨协议翻译补损（thinking 签名回填 + cache_control 注入）
+
+- 新增 `replay` 模块：从 Anthropic 上游响应（流式与非流式）捕获带签名的 `thinking` 块，按工具调用 id / 可见文本建立索引；当 OpenAI Chat / Responses 客户端在下一轮回传历史时，自动把签名 thinking 块原样回填到发往 Anthropic 上游的消息中，不再降级成普通文本
+- 翻译到 Anthropic 上游时自动注入 `cache_control: {type: ephemeral}` 断点（system、最后一个 tool、最后一条消息），请求日志记录注入数量；`routing.auto_cache_control = false` 可关闭
+- 请求日志新增两条告警类型：`replayed signed thinking history for N assistant message(s)` 与 `injected N cache_control breakpoint(s)`
+- `StreamEvent` 新增 `SignatureDelta`，Anthropic SSE 解析/输出支持 `signature_delta`
+
+### 控制台精简
+
+- 页面减到四个：总览、上游、模型、接入；移除请求观测、调试台、诊断、命令面板、侧栏折叠与主题切换，保持同一套 T3 Code 视觉令牌
+- 上游弹窗精简：基础字段 + 高级选项折叠；模型页抽屉保留探测结果、能力档案与手动覆盖
+
 ### 一条命令启动（对齐 DSH 的 `dsh web` 体验）
 
 - 无参数 `anymux` 等价于 `start --detach`：后台启动网关，等待 `/health` 就绪后自动用系统默认浏览器打开控制台并返回 shell；已在运行时不会重复启动，直接打开现有控制台

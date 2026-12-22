@@ -149,6 +149,9 @@ pub enum StreamEvent {
     },
     TextDelta(String),
     ThinkingDelta(String),
+    /// Anthropic-only: opaque signature for the current thinking block. Other protocols have no
+    /// equivalent; writers ignore it and the proxy caches it for replay on the next turn.
+    SignatureDelta(String),
     /// Tool call begins. `index` is the 0-based tool call index in appearance order.
     ToolStart {
         index: usize,

@@ -201,6 +201,14 @@ async fn handle_proxy(
         };
         req.model = route.upstream_model.clone();
         let before_effort = req.effort;
+        // Restore Anthropic signed thinking blocks that the client protocol could not echo back
+        // (Chat Completions / Responses). Only meaningful when the upstream is Anthropic.
+        let mut repaired = 0usize;
+        if outbound == Protocol::AnthropicMessages && inbound != Protocol::AnthropicMessages {
+            if let Ok(cache) = app.thinking_cache.lock() {
+                repaired = anymux_core::replay::replay_request(&mut req, &cache);
+            }
+        }
         let report = match normalize::normalize(&mut req, &profile, &outbound) {
             Ok(r) => r,
             Err(normalize::NormalizeError::Rejected(msg)) => {
@@ -226,13 +234,27 @@ async fn handle_proxy(
             }
         };
         warnings = report.warnings.clone();
+        if repaired > 0 {
+            warnings.push(format!(
+                "replayed signed thinking history for {repaired} assistant message(s)"
+            ));
+        }
         effort_requested = report
             .effort_requested
             .or(before_effort)
             .map(|l| l.as_str().to_string());
         effort_applied = report.effort_applied.map(|l| l.as_str().to_string());
-        let rendered = tr::render_request(outbound, &req);
+        let mut rendered = tr::render_request(outbound, &req);
         let stream = req.stream;
+        if outbound == Protocol::AnthropicMessages && cfg.routing.auto_cache_control != Some(false)
+        {
+            let added = anymux_core::replay::inject_anthropic_cache_control(&mut rendered);
+            if added > 0 {
+                warnings.push(format!(
+                    "injected {added} cache_control breakpoint(s) for Anthropic prompt caching"
+                ));
+            }
+        }
         (provider.endpoint_for(&outbound), rendered, stream)
     };
 
@@ -350,6 +372,18 @@ async fn handle_proxy(
                     log.output_tokens = r.usage.output_tokens;
                     log.cache_read_tokens = r.usage.cache_read_tokens;
                     log.cache_creation_tokens = r.usage.cache_creation_tokens;
+                    if outbound == Protocol::AnthropicMessages
+                        && inbound != Protocol::AnthropicMessages
+                    {
+                        use anymux_core::replay;
+                        let blocks = replay::capture(&r.content);
+                        if !blocks.is_empty() {
+                            let keys = replay::keys_for_content(&r.content);
+                            if let Ok(mut cache) = app.thinking_cache.lock() {
+                                cache.put(&keys, &blocks);
+                            }
+                        }
+                    }
                     let mut rendered = tr::render_response(inbound, &r);
                     if let Some(obj) = rendered.as_object_mut() {
                         obj.insert("model".into(), json!(requested_model));
@@ -479,12 +513,19 @@ async fn handle_proxy(
         let mut usage = Usage::default();
         let mut model_name = String::new();
         let mut buf = String::new();
-        let handle = |ev: StreamEvent,
-                      writer: &mut tr::SseWriter,
-                      buf: &mut String,
-                      ttft: &mut Option<u64>,
-                      usage: &mut Usage,
-                      model_name: &mut String| {
+        // Signed thinking capture for later replay (Anthropic upstream + non-Anthropic client).
+        let capture_thinking = outbound_clone == Protocol::AnthropicMessages
+            && inbound_clone != Protocol::AnthropicMessages;
+        let mut cap_text = String::new();
+        let mut cap_tool_ids: Vec<String> = Vec::new();
+        let mut cap_think_text = String::new();
+        let mut cap_blocks: Vec<(String, String)> = Vec::new();
+        let mut handle = |ev: StreamEvent,
+                          writer: &mut tr::SseWriter,
+                          buf: &mut String,
+                          ttft: &mut Option<u64>,
+                          usage: &mut Usage,
+                          model_name: &mut String| {
             match &ev {
                 StreamEvent::TextDelta(_)
                 | StreamEvent::ThinkingDelta(_)
@@ -501,6 +542,21 @@ async fn handle_proxy(
                 }
                 StreamEvent::Usage(u) => usage.merge_max(u),
                 _ => {}
+            }
+            if capture_thinking {
+                match &ev {
+                    StreamEvent::TextDelta(t) => cap_text.push_str(t),
+                    StreamEvent::ToolStart { id, .. } if !id.is_empty() => {
+                        if !cap_tool_ids.contains(id) {
+                            cap_tool_ids.push(id.clone());
+                        }
+                    }
+                    StreamEvent::ThinkingDelta(t) => cap_think_text.push_str(t),
+                    StreamEvent::SignatureDelta(sig) => {
+                        cap_blocks.push((std::mem::take(&mut cap_think_text), sig.clone()));
+                    }
+                    _ => {}
+                }
             }
             writer.stream_event(ev, buf);
         };
@@ -554,6 +610,13 @@ async fn handle_proxy(
         writer.finish(&mut buf);
         if !buf.is_empty() {
             let _ = tx.send(Ok(Bytes::from(std::mem::take(&mut buf)))).await;
+        }
+        if capture_thinking && !cap_blocks.is_empty() {
+            use anymux_core::replay;
+            let keys = replay::keys_from_parts(&cap_text, &cap_tool_ids);
+            if let Ok(mut cache) = app_for_stream.thinking_cache.lock() {
+                cache.put(&keys, &cap_blocks);
+            }
         }
         log.ms = started_for_stream.elapsed().as_millis() as u64;
         log.ttfb_ms = ttfb;

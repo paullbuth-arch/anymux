@@ -815,6 +815,7 @@ impl ChatSse {
                 self.ensure_started(out);
                 out.push_str(&self.chunk(json!({"reasoning_content": t}), None));
             }
+            StreamEvent::SignatureDelta(_) => {}
             StreamEvent::ToolStart { index, id, name } => {
                 self.ensure_started(out);
                 self.saw_tool = true;

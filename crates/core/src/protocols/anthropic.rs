@@ -421,6 +421,16 @@ impl AnthropicSse {
                     &json!({"type":"content_block_delta","index":self.block_index,"delta":{"type":"thinking_delta","thinking":text}}),
                 );
             }
+            StreamEvent::SignatureDelta(sig) => {
+                self.ensure_started(out);
+                if self.open == OpenBlock::Thinking {
+                    Self::emit(
+                        out,
+                        "content_block_delta",
+                        &json!({"type":"content_block_delta","index":self.block_index,"delta":{"type":"signature_delta","signature":sig}}),
+                    );
+                }
+            }
             StreamEvent::ToolStart { index, id, name } => {
                 while self.tools.len() <= index {
                     self.tools.push(ToolBuf {
@@ -577,6 +587,13 @@ impl AnthropicSseParser {
                     "thinking_delta" => {
                         if let Some(t) = d.get("thinking").and_then(Value::as_str) {
                             out.push(StreamEvent::ThinkingDelta(t.to_string()));
+                        }
+                    }
+                    "signature_delta" => {
+                        if let Some(t) = d.get("signature").and_then(Value::as_str) {
+                            if !t.is_empty() {
+                                out.push(StreamEvent::SignatureDelta(t.to_string()));
+                            }
                         }
                     }
                     "input_json_delta" => {

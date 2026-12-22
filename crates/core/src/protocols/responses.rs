@@ -860,6 +860,7 @@ impl ResponsesSse {
                     );
                 }
             }
+            StreamEvent::SignatureDelta(_) => {}
             StreamEvent::ToolStart { index, id, name } => {
                 while self.tools.len() <= index {
                     self.tools

@@ -383,7 +383,14 @@ pub fn spawn_detached(app: &AppState, port: Option<u16>, no_open: bool) -> Resul
             });
         }
     }
-    let child = cmd.spawn().context("spawn detached anymux")?;
+    // Windows inherits every inheritable handle into the child, including a caller's stdout
+    // pipe that the detached server never writes to. Clear inherit on our std handles for the
+    // spawn so `anymux | head` style pipelines can reach EOF, then restore them.
+    #[cfg(target_os = "windows")]
+    let spawned = without_inherited_stdio(|| cmd.spawn());
+    #[cfg(not(target_os = "windows"))]
+    let spawned = cmd.spawn();
+    let child = spawned.context("spawn detached anymux")?;
     if wait_for_health(&host, listen_port, Duration::from_secs(12)) {
         println!(
             "started anymux in background (pid {}), log: {}",
@@ -400,6 +407,35 @@ pub fn spawn_detached(app: &AppState, port: Option<u16>, no_open: bool) -> Resul
         );
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn without_inherited_stdio<T>(f: impl FnOnce() -> T) -> T {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(std_handle: u32) -> *mut std::ffi::c_void;
+        fn SetHandleInformation(h: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 0x1;
+    // STD_INPUT_HANDLE (-10), STD_OUTPUT_HANDLE (-11), STD_ERROR_HANDLE (-12)
+    let ids: [u32; 3] = [0xFFFF_FFF6, 0xFFFF_FFF5, 0xFFFF_FFF4];
+    let mut cleared: Vec<*mut std::ffi::c_void> = Vec::new();
+    for id in ids {
+        let h = unsafe { GetStdHandle(id) };
+        if !h.is_null()
+            && h as isize != -1
+            && unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) } != 0
+        {
+            cleared.push(h);
+        }
+    }
+    let out = f();
+    for h in cleared {
+        unsafe {
+            SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        }
+    }
+    out
 }
 
 #[cfg(unix)]
@@ -421,12 +457,19 @@ fn read_pid(home: &std::path::Path) -> Option<u32> {
 fn pid_alive(pid: u32) -> bool {
     #[cfg(target_os = "windows")]
     {
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output();
-        match out {
-            Ok(o) => String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()),
-            Err(_) => false,
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut code: u32 = 0;
+            let ok = GetExitCodeProcess(handle, &mut code);
+            CloseHandle(handle);
+            ok != 0 && code == STILL_ACTIVE as u32
         }
     }
     #[cfg(unix)]
